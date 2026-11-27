@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="csrf" content="{{ csrf }}">
+<title>{% block title %}Trợ lý Học tập{% endblock %}</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Lexend:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=4">
+<link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}?v=4">
+<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body>
+{% from "_icons.html" import icon %}
+{% macro nav(eps, label, ic, badge=0) %}{% set eps = eps if eps is not string else [eps] %}<a class="nv {{ 'on' if request.endpoint in eps }}" href="{{ url_for(eps[0]) }}" {{ 'aria-current=page' if request.endpoint in eps }}>{{ icon(ic) }}<span>{{ label }}</span>{% if badge %}<em class="badge">{{ badge }}</em>{% endif %}</a>{% endmacro %}
+{% macro group(label, ic, eps, badge=0) %}<details class="grp" {{ 'open' if request.endpoint in eps }}><summary class="nv gh {{ 'cur' if request.endpoint in eps }}">{{ icon(ic) }}<span>{{ label }}</span>{% if badge %}<em class="badge">{{ badge }}</em>{% endif %}<svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></summary><div class="sub">{{ caller() }}</div></details>{% endmacro %}
+{% if me %}
+<div class="app">
+  <aside class="side">
+    <a class="logo" href="{{ url_for('home') }}"><span class="logo-mark">{{ icon('cap', 20) }}</span><span><b>Trợ lý Học tập</b><small>tích hợp AI</small></span></a>
+    {% if my_courses %}
+    <form class="course-pick" method="post" action="{{ url_for('courses') }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="switch"><input type="hidden" name="back" value="{{ request.path }}">
+      <label for="course-sel">Học phần</label>
+      <select id="course-sel" name="course_id" onchange="this.form.submit()">
+        {% for c in my_courses %}<option value="{{ c.id }}" {{ 'selected' if course and c.id == course.id }}>{{ c.code }} · {{ c.name }}</option>{% endfor %}
+      </select>
+    </form>
+    {% endif %}
+    <nav class="menu" aria-label="Chức năng">
+      {{ nav('home', 'Tổng quan', 'home') }}
+      {% if me.role == 'teacher' %}
+      {% call group('Chuẩn bị bài giảng', 'pen', ['t_materials', 't_material_edit', 't_structure', 't_lectures', 't_lecture_edit', 't_export', 't_templates']) %}
+      {{ nav(['t_materials', 't_material_edit', 't_structure'], 'Học liệu', 'folder') }}
+      {{ nav(['t_lectures', 't_lecture_edit'], 'Bài giảng', 'book') }}
+      {{ nav(['t_export', 't_templates'], 'Xuất theo mẫu', 'file') }}
+      {% endcall %}
+      {% call group('Đánh giá', 'check', ['t_questions', 't_question_edit', 't_exams', 't_exam', 't_exam_new'], nav_pending) %}
+      {{ nav(['t_questions', 't_question_edit'], 'Câu hỏi', 'list', nav_pending) }}
+      {{ nav(['t_exams', 't_exam', 't_exam_new'], 'Đề kiểm tra', 'quiz') }}
+      {% endcall %}
+      {% call group('Theo dõi', 'chart', ['t_results', 't_student', 't_analysis']) %}
+      {{ nav(['t_results', 't_student'], 'Kết quả học tập', 'trend') }}
+      {{ nav('t_analysis', 'Phân tích lỗi', 'alert') }}
+      {% endcall %}
+      {% call group('Xem như sinh viên', 'user', ['s_library', 's_read', 's_lecture', 's_chat', 's_quiz', 's_attempt']) %}
+      {{ nav(['s_library', 's_read', 's_lecture'], 'Tài liệu', 'book') }}
+      {{ nav('s_chat', 'Trợ lý AI', 'chat') }}
+      {{ nav(['s_quiz', 's_attempt'], 'Làm bài', 'quiz') }}
+      {% endcall %}
+      {% else %}
+      {{ nav(['s_library', 's_read', 's_lecture'], 'Tài liệu', 'book') }}
+      {{ nav('s_chat', 'Trợ lý AI', 'chat') }}
+      {{ nav(['s_quiz', 's_attempt'], 'Làm bài', 'quiz') }}
+      {{ nav('s_results', 'Tiến trình', 'trend') }}
+      {% endif %}
+      <div class="mh"></div>
+      {{ nav('courses', 'Học phần' if me.role == 'teacher' else 'Tham gia học phần', 'layers') }}
+      {% if is_admin %}{{ nav('t_teachers', 'Tài khoản giảng viên', 'users') }}{{ nav('t_assign', 'Phân công giảng dạy', 'check') }}{% endif %}
+    </nav>
+    <div class="side-foot">
+      <a class="me" href="{{ url_for('account') }}">{{ icon('user') }}<span><b>{{ me.full_name }}</b><small>{{ 'Giảng viên' if me.role == 'teacher' else 'Sinh viên' }}</small></span></a>
+      <span class="ai-pill {{ 'on' if ai_ok else 'off' }}" title="{{ 'Trợ lý AI đang hoạt động' if ai_ok else 'Chưa cấu hình khoá API' }}">AI {{ 'bật' if ai_ok else 'tắt' }}</span>
+      <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="icon-btn" title="Đăng xuất" aria-label="Đăng xuất">{{ icon('logout') }}</button></form>
+    </div>
+  </aside>
+  <main class="content">
+    {% for m in get_flashed_messages() %}<div class="flash" role="status">{{ m }}</div>{% endfor %}
+    {% block main %}{% endblock %}
+  </main>
+</div>
+{% else %}
+<div class="auth">{% for m in get_flashed_messages() %}<div class="flash" role="status">{{ m }}</div>{% endfor %}{% block auth %}{% endblock %}</div>
+{% endif %}
+{% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block main %}
+{% from "_icons.html" import icon %}
+{% if me.role == 'teacher' and not is_admin %}
+<section class="hero"><div><p class="hello">Xin chào, {{ me.full_name }}</p><h2>Bạn chưa được gán học phần nào</h2>
+  <p class="meta">Quản trị viên sẽ gán bạn vào học phần phụ trách. Sau khi được gán, tải lại trang này để bắt đầu.</p></div></section>
+{% else %}
+<section class="hero"><div><p class="hello">Xin chào, {{ me.full_name }}</p><h2>{{ 'Tạo học phần đầu tiên' if me.role == 'teacher' else 'Tham gia học phần' }}</h2>
+  <p class="meta">{{ 'Mỗi học phần có tài liệu, bài giảng, câu hỏi và danh sách sinh viên riêng.' if me.role == 'teacher' else 'Nhập mã lớp giảng viên gửi cho bạn để bắt đầu học.' }}</p></div></section>
+<div><a class="btn pri" href="{{ url_for('courses') }}">{{ icon('layers', 16) }} {{ 'Tạo học phần' if me.role == 'teacher' else 'Nhập mã lớp' }}</a></div>
+{% endif %}
+{% endblock %}

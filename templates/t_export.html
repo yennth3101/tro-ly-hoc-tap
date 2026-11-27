@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block main %}
+{{ head('t', 'Bài giảng', 'Xuất bài giảng theo mẫu', 'Chọn bài giảng và mẫu. AI viết nội dung theo cấu trúc của mẫu (các ô tự đặt, các slide), hệ thống đưa vào đúng vị trí và trả về tệp DOCX hoặc PPTX.') }}
+<div class="tabs"><a class="on" href="{{ url_for('t_export') }}">Xuất bài giảng</a><a href="{{ url_for('t_templates') }}">Mẫu của tôi ({{ templates|length }})</a></div>
+{% if lectures %}
+<form class="panel" method="post" id="xf">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="row">
+    <div class="field"><label for="lecture_id">Bài giảng</label><select id="lecture_id" name="lecture_id">{% for l in lectures %}<option value="{{ l.id }}" {{ 'selected' if sel == l.id }}>{{ l.title }}{{ '' if l.reviewed else ' (chưa rà soát)' }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="template">Mẫu</label><select id="template" name="template">
+      <optgroup label="Mẫu có sẵn"><option value="builtin-docx" data-kind="docx">Giáo án (Word)</option><option value="builtin-pptx" data-kind="pptx">Trình chiếu (PowerPoint)</option></optgroup>
+      {% if templates %}<optgroup label="Mẫu của tôi">{% for t in templates %}<option value="{{ t.id }}" data-kind="{{ t.kind }}">{{ t.name }} ({{ 'Word' if t.kind == 'docx' else 'PowerPoint' }})</option>{% endfor %}</optgroup>{% endif %}
+    </select></div>
+    <div class="field w140" id="slides-f" hidden><label for="n_slides">Số slide nội dung</label><input id="n_slides" name="n_slides" type="number" min="3" max="40" value="10"></div>
+  </div>
+  <div class="row">
+    <div class="field"><label for="school">Trường / Khoa</label><input id="school" name="school" type="text"></div>
+    <div class="field"><label for="teacher">Giảng viên</label><input id="teacher" name="teacher" type="text" value="{{ me.full_name }}"></div>
+  </div>
+  <div class="field"><label for="extra">Yêu cầu thêm về cấu trúc (tuỳ chọn)</label><input id="extra" name="extra" type="text" placeholder="VD: mỗi slide có 1 câu hỏi tương tác"></div>
+  <div class="row"><span class="meta" id="st">{{ '' if ai_ok else 'AI chưa bật: ô tự đặt sẽ để trống, slide được tạo theo tiêu đề của bài giảng.' }}</span><span class="spacer"></span><button class="btn pri" id="go">Tạo và tải về</button></div>
+</form>
+{% else %}<div class="empty">Chưa có bài giảng. <a href="{{ url_for('t_lecture_edit') }}">Soạn bài giảng</a></div>{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const f = document.getElementById("xf"); if (!f) return;
+  const tpl = document.getElementById("template"), sf = document.getElementById("slides-f"), st = document.getElementById("st"), go = document.getElementById("go");
+  const upd = () => sf.hidden = tpl.selectedOptions[0].dataset.kind !== "pptx"; tpl.addEventListener("change", upd); upd();
+  try { f.school.value = localStorage.getItem("school") || ""; } catch {}
+  f.addEventListener("submit", async e => {
+    e.preventDefault();
+    try { localStorage.setItem("school", f.school.value); } catch {}
+    go.disabled = true; st.innerHTML = '<span class="spin"></span> AI đang tạo nội dung theo mẫu, có thể mất 1–2 phút…';
+    try {
+      const res = await fetch(location.pathname, { method: "POST", body: new FormData(f) });
+      if (!res.ok) { let m = "Lỗi " + res.status; try { m = (await res.json()).error || m; } catch {} throw new Error(m); }
+      const blob = await res.blob();
+      const name = decodeURIComponent((res.headers.get("Content-Disposition") || "").match(/filename\*=UTF-8''([^;]+)/)?.[1] || "bai-giang");
+      const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      st.textContent = "Đã tạo tệp: " + name;
+    } catch (err) { st.textContent = err.message; }
+    go.disabled = false;
+  });
+});
+</script>
+{% endblock %}

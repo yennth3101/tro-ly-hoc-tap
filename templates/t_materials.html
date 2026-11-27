@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_macros.html" import placement_select with context %}
+{% block main %}
+{{ head('t', 'Học liệu', 'Quản lý học liệu', 'Tải tài liệu PDF, Word, PowerPoint; phân loại theo chương và bài học; đưa vào kho tri thức để AI dùng khi trả lời sinh viên và soạn bài.') }}
+<div class="tabs"><a class="on" href="{{ url_for('t_materials') }}">Học liệu</a><a href="{{ url_for('t_structure') }}">Cấu trúc chương / bài ({{ structure()|length }} chương)</a></div>
+{% if not structure() %}<div class="notice">Học phần chưa có chương nào. <a href="{{ url_for('t_structure') }}">Tạo chương và bài học</a> trước để phân loại tài liệu.</div>{% endif %}
+<form class="panel" method="post" enctype="multipart/form-data">
+  <h3>Tải tài liệu lên</h3><input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="row">
+    <div class="field"><label for="files">Tệp (chọn được nhiều tệp: .pdf, .docx, .pptx, .txt, .md)</label><input id="files" name="files" type="file" multiple accept=".pdf,.docx,.pptx,.txt,.md,.markdown"></div>
+    <div class="field"><label for="placement">Thuộc chương / bài học</label>{{ placement_select('placement') }}</div>
+  </div>
+  <details><summary>Hoặc soạn nội dung trực tiếp</summary>
+    <div class="field" style="margin-top:8px"><label for="title">Tên học liệu</label><input id="title" name="title" type="text"></div>
+    <div class="field"><label for="content">Nội dung (dùng # cho tiêu đề, - cho gạch đầu dòng)</label><textarea id="content" name="content" rows="8"></textarea></div>
+  </details>
+  <div class="row">
+    <label class="check"><input type="checkbox" name="published" value="1" checked> Hiển thị cho sinh viên</label>
+    <label class="check"><input type="checkbox" name="in_kb" value="1" checked> Đưa vào kho tri thức AI</label>
+    <span class="spacer"></span><button class="btn pri">Tải lên</button>
+  </div>
+  <p class="meta small">Tệp .doc/.ppt đời cũ: mở bằng Office và lưu lại dạng .docx/.pptx. PDF dạng ảnh quét cần chuyển sang văn bản (OCR) để AI đọc được.</p>
+</form>
+
+<form class="panel" method="post" action="{{ url_for('t_materials_bulk') }}" id="bulk">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="row">
+    <h3 class="spacer">Học liệu ({{ rows|length }})</h3>
+    <div class="field" style="max-width:240px"><label for="f-ch">Lọc theo chương</label>
+      <select id="f-ch" onchange="location.href='?chuong=' + this.value"><option value="">Tất cả</option><option value="none" {{ 'selected' if sel_ch == 'none' }}>Chưa phân loại</option>
+        {% for ch, _ in structure() %}<option value="{{ ch.id }}" {{ 'selected' if sel_ch == ch.id|string }}>{{ ch.title }}</option>{% endfor %}</select></div>
+  </div>
+  {% if rows %}
+  <div class="tbl-wrap"><table class="t">
+    <thead><tr><th><input type="checkbox" aria-label="Chọn tất cả" onclick="document.querySelectorAll('#bulk input[name=ids]').forEach(c => c.checked = this.checked)"></th><th>Học liệu</th><th>Chương › Bài</th><th>Loại</th><th>Kho tri thức AI</th><th>Sinh viên</th><th></th></tr></thead>
+    <tbody>{% for m in rows %}<tr>
+      <td><input type="checkbox" name="ids" value="{{ m.id }}" aria-label="Chọn {{ m.title }}"></td>
+      <td style="white-space:normal;min-width:200px"><a href="{{ url_for('t_material_edit', mid=m.id) }}"><b>{{ m.title }}</b></a><div class="meta small">{{ '{:,}'.format(m.size) }} ký tự · {{ m.nq }} câu hỏi · {{ m.updated_at|dt }}</div></td>
+      <td style="white-space:normal">{{ m.chapter or '—' }}{% if m.lesson %} › {{ m.lesson }}{% endif %}</td>
+      <td><span class="chip">{{ m.kind|upper }}</span></td>
+      <td>{% if m.in_kb %}<span class="chip t">Đã đưa vào · {{ m.nchunks }} đoạn</span>{% else %}<span class="chip off">Chưa</span>{% endif %}</td>
+      <td>{% if m.published %}<span class="chip s">Hiển thị</span>{% else %}<span class="chip off">Ẩn</span>{% endif %}</td>
+      <td><a class="btn sm" href="{{ url_for('t_material_edit', mid=m.id) }}">Sửa</a> <a class="btn sm" href="{{ url_for('s_read', mid=m.id) }}">Xem</a></td>
+    </tr>{% endfor %}</tbody></table></div>
+  <div class="row">
+    <span class="meta">Với các mục đã chọn:</span>
+    <button class="btn sm" name="action" value="kb_on">Đưa vào kho tri thức</button>
+    <button class="btn sm" name="action" value="kb_off">Gỡ khỏi kho</button>
+    <button class="btn sm" name="action" value="publish">Hiển thị</button>
+    <button class="btn sm" name="action" value="hide">Ẩn</button>
+    <span class="field" style="max-width:240px;flex:0 1 240px">{{ placement_select('placement', id='bulk-placement') }}</span><button class="btn sm" name="action" value="move">Chuyển chương/bài</button>
+    <button class="btn sm danger" name="action" value="delete" onclick="return this.dataset.ok ? true : (this.dataset.ok = 1, this.textContent = 'Bấm lần nữa để xoá', false)">Xoá</button>
+  </div>
+  {% else %}<div class="empty">Chưa có học liệu.</div>{% endif %}
+</form>
+{% endblock %}

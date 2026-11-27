@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block main %}
+{{ head('s', (chap.title if chap else 'Tài liệu') ~ (' › ' ~ les.title if les else ''), m.title) }}
+<div class="row">
+  <a class="btn sm" href="{{ url_for('s_library', chuong=m.chapter_id) }}">← Danh sách tài liệu</a>
+  {% if m.file_path %}<a class="btn sm" href="{{ url_for('material_file', mid=m.id) }}">Tải tệp gốc ({{ m.kind|upper }})</a>{% endif %}
+  {% for l in lectures %}<a class="btn sm" href="{{ url_for('s_lecture', lid=l.id) }}">Bài giảng: {{ l.title }}</a>{% endfor %}
+  <span class="spacer"></span>
+  <form class="inline" method="post" action="{{ url_for('s_read_done', mid=m.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <button class="btn {{ '' if done else 'pri' }}">{{ '✓ Đã học xong (bỏ đánh dấu)' if done else 'Đánh dấu đã học xong' }}</button></form>
+</div>
+<div class="grid2" style="grid-template-columns:minmax(0,3fr) minmax(0,1fr);align-items:start">
+  <article class="panel"><div class="md reader">{{ m.content|md if m.content.strip() else '' }}</div>{% if not m.content.strip() %}<div class="empty">Tài liệu này không có nội dung dạng chữ. Hãy tải tệp gốc để xem.</div>{% endif %}</article>
+  <aside class="panel" style="position:sticky;top:80px">
+    <h3>Học với trợ lý AI</h3>
+    {% set pv = (m.chapter_id or '') ~ ':' ~ (m.lesson_id or '') %}
+    <a class="btn sm" href="{{ url_for('s_chat', pham_vi=pv, che_do='explain') }}">Giải thích khái niệm khó</a>
+    <a class="btn sm" href="{{ url_for('s_chat', pham_vi=pv, che_do='example') }}">Cho ví dụ minh hoạ</a>
+    <a class="btn sm" href="{{ url_for('s_chat', pham_vi=pv, che_do='exercise') }}">Hướng dẫn giải bài tập</a>
+    <a class="btn sm" href="{{ url_for('s_chat', pham_vi=pv, che_do='check') }}">AI kiểm tra mức độ hiểu bài</a>
+    {% if siblings|length > 1 %}<h3>Cùng bài học</h3>
+      {% for s in siblings %}<a class="small" href="{{ url_for('s_read', mid=s.id) }}" {{ 'aria-current=page' if s.id == m.id }}>{{ '▸ ' if s.id == m.id }}{{ s.title }}</a>{% endfor %}{% endif %}
+  </aside>
+</div>
+{% endblock %}

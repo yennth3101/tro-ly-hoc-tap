@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_macros.html" import rate_bars %}
+{% block main %}
+{{ head('t', 'Đề kiểm tra', e.title, (level_count.values()|sum) ~ ' câu mỗi bài · ' ~ ('mỗi sinh viên một bộ câu ngẫu nhiên · ' if e.randomize else 'cả lớp cùng bộ câu · ') ~ ((e.time_limit ~ ' phút') if e.time_limit else 'không giới hạn thời gian') ~ ' · ' ~ (('tối đa ' ~ e.max_attempts ~ ' lượt') if e.max_attempts else 'không giới hạn lượt')) }}
+<div class="row">
+  <form class="inline" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn {{ '' if e.published else 'pri' }}" name="action" value="publish">{{ 'Ẩn đề' if e.published else 'Công bố cho sinh viên' }}</button></form>
+  {% if e.randomize or not n_att %}<form class="inline" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn" name="action" value="regen">{{ 'Rút bộ mẫu khác' if e.randomize else 'Chọn lại bộ câu hỏi' }}</button></form>{% endif %}
+  <a class="btn" href="{{ url_for('t_exam_docx', eid=e.id) }}">{{ 'Tải đề mẫu (Word)' if e.randomize else 'Tải đề (Word)' }}</a>
+  <a class="btn" href="{{ url_for('t_exam_docx', eid=e.id, dap_an=1) }}">{{ 'Đề mẫu kèm đáp án' if e.randomize else 'Tải đề kèm đáp án' }}</a>
+  <form class="inline" method="post" action="{{ url_for('s_exam_start', eid=e.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn">Làm thử</button></form>
+  <span class="spacer"></span>
+  <form class="inline" method="post" data-confirm="Bấm lần nữa để xoá đề"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn danger" name="action" value="delete">Xoá đề</button></form>
+</div>
+<div class="grid2">
+  <div class="panel"><h3>Cấu trúc đề</h3>
+    <div class="tbl-wrap"><table class="t"><thead><tr><th>Mức độ</th><th>Số câu mỗi bài</th><th>Có trong ngân hàng</th></tr></thead><tbody>
+      {% for lv in LEVELS %}<tr><td>{{ lv }}</td><td>{{ level_count[lv] }}</td><td>{{ pool[lv] }}{% if level_count[lv] and pool[lv] < level_count[lv] %} <span class="chip bad">thiếu</span>{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+    {% if e.randomize %}<p class="meta small">Mỗi sinh viên rút ngẫu nhiên đủ số câu trên từ ngân hàng (câu đã duyệt, đúng phạm vi đề). Ngân hàng càng nhiều câu, các bộ đề càng ít trùng nhau.</p>{% endif %}
+    <p class="meta small">Trạng thái: {{ 'đã công bố' if e.published else 'nháp' }} · Mở: {{ e.opens_at|dt or 'ngay' }} · Đóng: {{ e.closes_at|dt or 'không' }} · {{ 'Cho xem đáp án sau khi nộp' if e.show_answers else 'Không cho xem đáp án' }}</p>
+  </div>
+  <div class="panel"><h3>Phân bố điểm ({{ n_att }} lượt)</h3>
+    {% set mx = (dist|map(attribute=1)|max) or 1 %}
+    <div class="bars">{% for label, n in dist %}<div class="bar"><span class="lab">{{ label }}</span><div class="track"><div class="fill okfill" style="width:{{ (100 * n / mx)|round|int }}%"></div></div><span class="v">{{ n }} lượt</span></div>{% endfor %}</div>
+  </div>
+</div>
+{% if n_att %}<div class="grid2">
+  <div class="panel"><h3>Kết quả theo chủ đề</h3>{{ rate_bars(bd.topics, good=True) }}</div>
+  <div class="panel"><h3>Câu bị sai nhiều</h3>{% if hard %}<div class="list">{% for h in hard %}<div class="item"><span class="chip bad">{{ h.wrong }}/{{ h.n }}</span><div class="body small">{{ h.stem }}</div></div>{% endfor %}</div>{% else %}<div class="empty">Không có.</div>{% endif %}</div>
+</div>{% endif %}
+<form class="panel" method="post"><h3>Cài đặt</h3><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="settings">
+  <div class="row">
+    <div class="field"><label for="title">Tên đề</label><input id="title" name="title" type="text" value="{{ e.title }}"></div>
+    <div class="field w140"><label for="time_limit">Thời gian (phút)</label><input id="time_limit" name="time_limit" type="number" min="0" value="{{ e.time_limit }}"></div>
+    <div class="field w140"><label for="max_attempts">Số lượt</label><input id="max_attempts" name="max_attempts" type="number" min="0" value="{{ e.max_attempts }}"></div>
+    <div class="field"><label for="opens_at">Mở lúc</label><input id="opens_at" name="opens_at" type="datetime-local" value="{{ e.opens_at|dtlocal }}"></div>
+    <div class="field"><label for="closes_at">Đóng lúc</label><input id="closes_at" name="closes_at" type="datetime-local" value="{{ e.closes_at|dtlocal }}"></div>
+  </div>
+  <label class="check"><input type="radio" name="mode" value="random" {{ 'checked' if e.randomize }}> Mỗi sinh viên một bộ câu ngẫu nhiên từ ngân hàng</label>
+  <label class="check"><input type="radio" name="mode" value="fixed" {{ 'checked' if not e.randomize }}> Cả lớp cùng bộ câu bên dưới (vẫn tráo thứ tự câu và đáp án)</label>
+  <div class="row"><label class="check"><input type="checkbox" name="show_answers" value="1" {{ 'checked' if e.show_answers }}> Cho xem đáp án sau khi nộp</label><span class="spacer"></span><button class="btn">Lưu cài đặt</button></div>
+</form>
+<div class="panel"><h3>{{ 'Một bộ câu mẫu (mỗi sinh viên sẽ nhận bộ khác)' if e.randomize else 'Nội dung đề' }}</h3>
+  {% for q in qs %}<div class="q"><b>Câu {{ loop.index }}. {{ q.stem }}</b> <span class="meta small">{{ q.level }} · {{ q.topic }}</span>
+    {% for o in q.options %}<div class="opt {{ 'right' if loop.index0 == q.answer }}">{{ LETTERS[loop.index0] }}. {{ o }}</div>{% endfor %}
+    {% if q.explanation %}<p class="meta small">Giải thích: {{ q.explanation }}</p>{% endif %}</div>{% endfor %}
+</div>
+{% endblock %}

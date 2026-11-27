@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% from "_macros.html" import placement_select with context %}
+{% block main %}
+{{ head('s', 'Học tập', 'Học với trợ lý AI', 'Hỏi về nội dung đang học, nhờ giải thích khái niệm khó, xin ví dụ, nhờ hướng dẫn giải bài tập hoặc để AI đặt câu hỏi kiểm tra mức độ hiểu bài. AI chỉ trả lời dựa trên tài liệu giảng viên đã tải lên.') }}
+{% set c_id, _, l_id = placement.partition(':') %}
+<div class="grid2" style="grid-template-columns:minmax(0,3fr) minmax(0,1fr);align-items:start">
+<div class="panel">
+  <div class="row">
+    <div class="field" style="flex:1 1 260px;max-width:420px"><label for="scope">Phạm vi đang học</label>{{ placement_select('scope', c_id|int if c_id else None, l_id|int if l_id else None, empty='Toàn bộ học phần') }}</div>
+    <a class="btn sm" style="margin-left:auto" href="{{ url_for('s_chat', moi=1) }}">Cuộc trò chuyện mới</a>
+  </div>
+  <div class="tabs" role="group" aria-label="Chế độ">
+    {% for k, v in modes.items() %}<button type="button" data-mode="{{ k }}" aria-pressed="{{ 'true' if k == mode else 'false' }}" title="{{ v[1] }}">{{ v[0] }}</button>{% endfor %}
+  </div>
+  <p class="meta small" id="mode-desc"></p>
+  <div class="chat" id="log" aria-live="polite">
+    {% for m in msgs %}<div class="msg {{ m.role }}">{% if m.role == 'user' %}<span class="chip">{{ modes[m.mode][0] if m.mode in modes else m.mode }}</span><br>{{ m.content }}{% else %}<div class="md">{{ m.content|md }}</div>{% if m.sources %}<div class="src">Tài liệu: {{ m.sources }}</div>{% endif %}{% endif %}</div>{% endfor %}
+    {% if not msgs %}<div class="empty" id="hello">Chọn chế độ ở trên rồi đặt câu hỏi. Ví dụ: “Giải thích điều kiện ghép”, “Cho ví dụ về if lồng nhau”, hoặc chọn “Kiểm tra mức độ hiểu bài” và gõ “Bắt đầu”.</div>{% endif %}
+  </div>
+  <form class="composer" id="composer">
+    <textarea id="msg" rows="2" placeholder="Nhập câu hỏi…" aria-label="Câu hỏi"></textarea>
+    <button class="btn" type="button" id="more" hidden>Gợi ý thêm</button>
+    <button class="btn pri" id="send">Gửi</button>
+  </form>
+  <p class="meta small">Enter để gửi, Shift+Enter xuống dòng.{% if not ai_ok %} AI chưa được bật: hệ thống trả về các đoạn tài liệu liên quan.{% endif %}</p>
+</div>
+<aside class="panel"><h3>Các cuộc trò chuyện</h3>
+  {% for t in threads %}<a class="small" href="{{ url_for('s_chat_open', thread=t.thread) }}">{{ '▸ ' if t.thread == thread }}{{ (t.first or '')[:60] }}</a><span class="meta small">{{ t.t|dt }}</span>{% else %}<p class="meta small">Chưa có.</p>{% endfor %}
+</aside>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const MODES = {{ modes|tojson }};
+  const log = document.getElementById("log"), ta = document.getElementById("msg"), send = document.getElementById("send"), more = document.getElementById("more"), desc = document.getElementById("mode-desc");
+  let mode = "{{ mode if mode in modes else 'ask' }}", busy = false;
+  const setMode = m => {
+    mode = m;
+    document.querySelectorAll("[data-mode]").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.mode === m)));
+    desc.textContent = MODES[m][1]; more.hidden = !(m === "exercise" || m === "check");
+    more.textContent = m === "check" ? "Câu tiếp theo" : "Gợi ý thêm";
+    ta.placeholder = { ask: "Hỏi về nội dung đang học…", explain: "Khái niệm nào bạn thấy khó?", example: "Bạn muốn ví dụ về nội dung nào?", exercise: "Dán đề bài tập và chỗ bạn đang bí…", check: "Gõ “Bắt đầu” hoặc trả lời câu hỏi của AI…" }[m];
+  };
+  document.querySelectorAll("[data-mode]").forEach(b => b.addEventListener("click", () => setMode(b.dataset.mode)));
+  setMode(mode);
+  log.scrollTop = log.scrollHeight;
+  async function ask(text) {
+    if (!text.trim() || busy) return;
+    busy = true; send.disabled = more.disabled = true;
+    document.getElementById("hello")?.remove();
+    const u = document.createElement("div"); u.className = "msg user";
+    const chip = document.createElement("span"); chip.className = "chip"; chip.textContent = MODES[mode][0];
+    u.append(chip, document.createElement("br"), document.createTextNode(text)); log.appendChild(u);
+    const a = document.createElement("div"); a.className = "msg assistant"; a.innerHTML = '<div class="md"><span class="spin"></span></div>'; log.appendChild(a);
+    log.scrollTop = log.scrollHeight; ta.value = "";
+    const box = a.firstChild;
+    try {
+      await streamPost("{{ url_for('api_chat') }}", { mode, thread: "{{ thread }}", message: text, placement: document.getElementById("scope").value },
+        t => { box.innerHTML = md(t); log.scrollTop = log.scrollHeight; });
+    } catch (e) { box.innerHTML = '<p class="bad">' + esc(e.message) + "</p>"; }
+    busy = false; send.disabled = more.disabled = false; ta.focus();
+  }
+  document.getElementById("composer").addEventListener("submit", e => { e.preventDefault(); ask(ta.value); });
+  ta.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(ta.value); } });
+  more.addEventListener("click", () => ask(mode === "check" ? "Cho em câu hỏi tiếp theo." : "Em vẫn chưa làm được, cho em gợi ý thêm một bước."));
+});
+</script>
+{% endblock %}

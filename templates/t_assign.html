@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "_macros.html" import multi_pick %}
+{% block main %}
+{{ head('t', 'Quản trị', 'Phân công giảng dạy', 'Chọn năm học và học kỳ, chọn giảng viên phụ trách cho từng học phần rồi bấm Lưu phân công. Giảng viên chỉ thấy và làm việc trong học phần được phân công.') }}
+<form class="panel filters" method="get">
+  <div class="row">
+    <div class="field w140"><label for="nam">Năm học</label><select id="nam" name="nam" onchange="this.form.submit()">
+      <option value="" {{ 'selected' if not year }}>Tất cả</option>
+      {% for y in years %}<option {{ 'selected' if y == year }}>{{ y }}</option>{% endfor %}
+      {% if year and year != 'none' and year not in years %}<option selected>{{ year }}</option>{% endif %}
+      {% if has_legacy %}<option value="none" {{ 'selected' if year == 'none' }}>Chưa có năm học</option>{% endif %}
+    </select></div>
+    <div class="field w140"><label for="ky">Học kỳ</label><select id="ky" name="ky" onchange="this.form.submit()" {{ 'disabled' if year == 'none' }}>
+      <option value="" {{ 'selected' if not term }}>Tất cả</option>
+      {% for t in terms %}<option {{ 'selected' if t == term }}>{{ t }}</option>{% endfor %}
+    </select></div>
+    <input type="hidden" name="xem" value="{{ view }}">
+    <div class="spacer"></div>
+    <div class="tabs" role="tablist">
+      <a class="{{ 'on' if view != 'gv' }}" href="{{ url_for('t_assign', nam=year, ky=term) }}">Theo học phần</a>
+      <a class="{{ 'on' if view == 'gv' }}" href="{{ url_for('t_assign', nam=year, ky=term, xem='gv') }}">Xem theo giảng viên</a>
+    </div>
+  </div>
+</form>
+
+{% if view != 'gv' %}
+<form class="panel" method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="nam" value="{{ year }}"><input type="hidden" name="ky" value="{{ term }}">
+  <div class="card-h"><h3>Học phần {{ (year if year != 'none' else 'chưa có năm học') if year else 'mọi năm học' }}{{ ' · ' ~ term if term and year != 'none' }} ({{ courses|length }})</h3>
+    {% if unassigned %}<span class="chip bad">{{ unassigned }} học phần chưa có giảng viên</span>{% elif courses %}<span class="chip t">Đã phân công đủ</span>{% endif %}</div>
+  {% if courses %}
+  <div class="assign-table">
+    <div class="at-row at-head"><span>Học phần</span><span>Giảng viên phụ trách</span><span>Sinh viên</span></div>
+    {% for c in courses %}{% set sel = assigned.get(c.id, ()) %}
+    <div class="at-row {{ 'empty-row' if not sel }} {{ 'hl' if hl == c.id }}" id="c{{ c.id }}">
+      <input type="hidden" name="course_ids" value="{{ c.id }}">
+      <span><b>{{ c.code }} – {{ c.name }}</b><small class="meta">{{ (c.school_year ~ ' · ' ~ c.term) if c.school_year else 'chưa có năm học' }}</small></span>
+      <span>{% set items = [] %}{% for t in teachers %}{% set _ = items.append((t.id, t.full_name, t.username)) %}{% endfor %}
+        {{ multi_pick('t_' ~ c.id, items, 'Chưa có giảng viên — bấm để chọn', 'pick-' ~ c.id, 'Chưa có tài khoản giảng viên nào.', sel) }}</span>
+      <span class="num">{{ c.n_students }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="row"><button class="btn pri">Lưu phân công</button><span class="meta small">Lưu một lần cho cả bảng. Bỏ chọn một giảng viên là bỏ phân công; dữ liệu học phần vẫn giữ nguyên.</span></div>
+  {% else %}<div class="empty">Không có học phần nào trong kỳ này. <a href="{{ url_for('courses') }}">Tạo học phần</a></div>{% endif %}
+  {% if not teachers %}<p class="meta small">Chưa có tài khoản giảng viên. <a href="{{ url_for('t_teachers') }}">Tạo tài khoản giảng viên</a></p>{% endif %}
+</form>
+{% else %}
+<div class="panel">
+  <div class="card-h"><h3>Khối lượng theo giảng viên · {{ (year if year != 'none' else 'chưa có năm học') if year else 'mọi năm học' }}{{ ' · ' ~ term if term and year != 'none' }}</h3></div>
+  {% if by_teacher %}<div class="list scroll-list">{% for t, cs in by_teacher %}
+    <div class="item"><div class="body"><b>{{ t.full_name }}</b> <span class="meta small">{{ t.username }}</span> <span class="chip {{ 't' if cs else 'off' }}">{{ cs|length }} học phần</span>
+      <div class="small">{% for c in cs %}<span class="chip">{{ c.code }} – {{ c.name }}</span> {% else %}<span class="meta">Không phụ trách học phần nào trong kỳ này.</span>{% endfor %}</div></div></div>
+  {% endfor %}</div>
+  {% else %}<div class="empty">Chưa có tài khoản giảng viên. <a href="{{ url_for('t_teachers') }}">Tạo tài khoản giảng viên</a></div>{% endif %}
+  <p class="meta small">Để thay đổi phân công, chuyển sang tab Theo học phần.</p>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script>document.querySelector(".at-row.hl")?.scrollIntoView({ block: "center" });</script>{% endblock %}

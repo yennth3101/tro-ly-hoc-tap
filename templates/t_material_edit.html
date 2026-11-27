@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% from "_macros.html" import placement_select with context %}
+{% block main %}
+{{ head('t', 'Học liệu', 'Sửa học liệu', (m.file_name or 'Soạn trực tiếp') ~ ' · ' ~ m.kind|upper) }}
+<form class="panel" method="post" enctype="multipart/form-data">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="row">
+    <div class="field"><label for="title">Tên học liệu</label><input id="title" name="title" type="text" value="{{ m.title }}" required></div>
+    <div class="field"><label for="placement">Chương / bài học</label>{{ placement_select('placement', m.chapter_id, m.lesson_id) }}</div>
+  </div>
+  <div class="field"><label for="file">Thay bằng tệp mới (nội dung bên dưới sẽ được đọc lại từ tệp)</label><input id="file" name="file" type="file" accept=".pdf,.docx,.pptx,.txt,.md,.markdown"></div>
+  <div class="field"><label for="content">Nội dung AI đọc được — có thể chỉnh sửa, bổ sung trực tiếp</label><textarea id="content" name="content" class="tall">{{ m.content }}</textarea></div>
+  <div class="row">
+    <label class="check"><input type="checkbox" name="published" value="1" {{ 'checked' if m.published }}> Hiển thị cho sinh viên</label>
+    <label class="check"><input type="checkbox" name="in_kb" value="1" {{ 'checked' if m.in_kb }}> Đưa vào kho tri thức AI</label>
+    <span class="meta">{{ 'Đang có ' ~ nchunks ~ ' đoạn trong kho tri thức.' if m.in_kb else 'Chưa có trong kho tri thức.' }}</span>
+    <span class="spacer"></span>
+    {% if m.file_path %}<a class="btn" href="{{ url_for('material_file', mid=m.id) }}">Tải tệp gốc</a>{% endif %}
+    <a class="btn" href="{{ url_for('t_materials') }}">Huỷ</a><button class="btn pri">Lưu</button>
+  </div>
+</form>
+<form method="post" action="{{ url_for('t_materials_bulk') }}" class="row"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="ids" value="{{ m.id }}">
+  <button class="btn danger" name="action" value="delete" onclick="return this.dataset.ok ? true : (this.dataset.ok = 1, this.textContent = 'Bấm lần nữa để xoá vĩnh viễn', false)">Xoá học liệu này</button></form>
+{% endblock %}

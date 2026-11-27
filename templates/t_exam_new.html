@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% block main %}
+{{ head('t', 'Đề kiểm tra', 'Tạo đề kiểm tra / bài ôn tập', 'Đặt phạm vi và số câu theo từng mức độ. Mỗi sinh viên rút một bộ câu ngẫu nhiên từ ngân hàng theo đúng ma trận này; thứ tự câu và thứ tự đáp án cũng được tráo.') }}
+<form class="panel" method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="row">
+    <div class="field"><label for="title">Tên đề</label><input id="title" name="title" type="text" value="{{ f.title or '' }}" placeholder="VD: Kiểm tra giữa kỳ — Chương 1–2" required></div>
+  </div>
+  <div class="field"><label for="description">Hướng dẫn cho sinh viên</label><input id="description" name="description" type="text" value="{{ f.description or '' }}"></div>
+  <h3>Phạm vi và số câu đã duyệt hiện có</h3>
+  <div class="tbl-wrap"><table class="t matrix"><thead><tr><th>Chọn chương</th>{% for lv in LEVELS %}<th>{{ lv }}</th>{% endfor %}</tr></thead><tbody>
+    {% for ch, _ in structure() %}<tr><td><label class="check"><input type="checkbox" name="chapters" value="{{ ch.id }}" {{ 'checked' if ch.id|string in (f.getlist('chapters') if f else []) }}> {{ ch.title }}</label></td>
+      {% for lv in LEVELS %}<td>{{ avail.get((ch.id, lv), 0) }}</td>{% endfor %}</tr>{% endfor %}
+  </tbody></table></div>
+  <p class="meta small">Không chọn chương nào = lấy từ toàn bộ học phần.</p>
+  <div class="field"><label for="topic">Chỉ lấy câu thuộc chủ đề / thành phần chứa (tuỳ chọn)</label><input id="topic" name="topic" type="text" value="{{ f.topic or '' }}"></div>
+  <h3>Ma trận số câu theo mức độ</h3>
+  <div class="row">{% for lv in LEVELS %}<div class="field"><label for="n_{{ loop.index0 }}">{{ lv }}</label><input id="n_{{ loop.index0 }}" name="n_{{ loop.index0 }}" type="number" min="0" value="{{ f.get('n_' ~ loop.index0) or [4, 3, 2, 1][loop.index0] }}"></div>{% endfor %}</div>
+  <p class="meta small" id="sum"></p>
+  <h3>Cách phát đề</h3>
+  <label class="check"><input type="radio" name="mode" value="random" {{ 'checked' if (f.mode or 'random') == 'random' }}> <span><b>Mỗi sinh viên một bộ câu ngẫu nhiên khác nhau</b> (khuyên dùng) — rút từ ngân hàng theo ma trận, tráo thứ tự câu và đáp án. Ngân hàng nên có nhiều câu hơn số câu của đề để các bộ ít trùng nhau.</span></label>
+  <label class="check"><input type="radio" name="mode" value="fixed" {{ 'checked' if f.mode == 'fixed' }}> <span><b>Cả lớp cùng một bộ câu</b> — vẫn tráo thứ tự câu và đáp án; phù hợp khi cần in đề giấy.</span></label>
+  <h3>Cài đặt</h3>
+  <div class="row">
+    <div class="field"><label for="time_limit">Thời gian (phút, 0 = không giới hạn)</label><input id="time_limit" name="time_limit" type="number" min="0" value="{{ f.time_limit or 15 }}"></div>
+    <div class="field"><label for="max_attempts">Số lượt làm (0 = không giới hạn)</label><input id="max_attempts" name="max_attempts" type="number" min="0" value="{{ f.max_attempts or 1 }}"></div>
+    <div class="field"><label for="opens_at">Mở lúc</label><input id="opens_at" name="opens_at" type="datetime-local" value="{{ f.opens_at or '' }}"></div>
+    <div class="field"><label for="closes_at">Đóng lúc</label><input id="closes_at" name="closes_at" type="datetime-local" value="{{ f.closes_at or '' }}"></div>
+  </div>
+  <div class="row">
+    <label class="check"><input type="checkbox" name="show_answers" value="1" checked> Cho sinh viên xem đáp án và giải thích sau khi nộp</label>
+    <label class="check"><input type="checkbox" name="published" value="1"> Công bố ngay</label>
+    <span class="spacer"></span><a class="btn" href="{{ url_for('t_exams') }}">Huỷ</a><button class="btn pri">Tạo đề</button>
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+// live summary: questions per exam vs. questions available in the selected chapters
+document.addEventListener("DOMContentLoaded", () => {
+  const avail = {{ avail_js|tojson }}, levels = {{ LEVELS|tojson }}, sum = document.getElementById("sum");
+  const upd = () => {
+    const chs = [...document.querySelectorAll("input[name=chapters]:checked")].map(c => c.value);
+    const parts = levels.map((lv, i) => {
+      const need = +document.getElementById("n_" + i).value || 0;
+      const have = Object.entries(avail).filter(([k]) => !chs.length || chs.includes(k.split("|")[0])).filter(([k]) => k.split("|")[1] === lv).reduce((s, [, v]) => s + v, 0);
+      return { lv, need, have };
+    });
+    const total = parts.reduce((s, p) => s + p.need, 0);
+    sum.innerHTML = `Đề có <b>${total} câu</b>. ` + parts.filter(p => p.need).map(p => `${p.lv}: ${p.need}/${p.have} câu có sẵn${p.have < p.need ? " ⚠ thiếu" : ""}`).join(" · ");
+  };
+  document.querySelectorAll("input[name=chapters], input[id^=n_]").forEach(i => i.addEventListener("input", upd));
+  upd();
+});
+</script>
+{% endblock %}

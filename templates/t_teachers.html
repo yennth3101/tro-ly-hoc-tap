@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block main %}
+{{ head('t', 'Quản trị', 'Tài khoản giảng viên', 'Tạo và quản lý tài khoản giảng viên. Việc giao học phần cho giảng viên làm ở mục Phân công giảng dạy.') }}
+<div class="grid2 teachers-grid">
+  <form class="panel compact-form" method="post" autocomplete="off">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="create">
+    <h3>Tạo tài khoản giảng viên mới</h3>
+    <div class="field"><label for="full_name">Họ và tên</label><input id="full_name" name="full_name" type="text" value="{{ form.full_name }}" required></div>
+    <div class="field"><label for="username">Tên đăng nhập (chữ không dấu, viết liền)</label><input id="username" name="username" type="text" value="{{ form.username }}" autocapitalize="none" autocorrect="off" spellcheck="false" required></div>
+    <div class="field"><label for="password">Mật khẩu ban đầu (ít nhất 6 ký tự)</label><input id="password" name="password" type="text" autocomplete="new-password" minlength="6" required></div>
+    <button class="btn pri">Tạo tài khoản</button>
+    <p class="meta small">Gửi tên đăng nhập và mật khẩu cho giảng viên; giảng viên nên đổi mật khẩu trong mục Tài khoản. Sau đó vào <a href="{{ url_for('t_assign') }}">Phân công giảng dạy</a> để giao học phần.</p>
+  </form>
+  <div class="panel">
+    <h3>Danh sách giảng viên ({{ rows|length }})</h3>
+    <div class="list scroll-list">{% for t in rows %}{% set mine = links.get(t.id, []) %}
+      <div class="item"><div class="body">
+        <b>{{ t.full_name }}</b> {% if t.id == admin %}<span class="chip t">Quản trị · thấy mọi học phần</span>{% endif %}{% if t.id == me.id %} <span class="chip">Bạn</span>{% endif %}
+        <div class="meta small">Tên đăng nhập: {{ t.username }} · tạo {{ t.created_at|dt }}</div>
+        {% if t.id != admin %}
+        <div class="small">Học phần phụ trách:
+          {% for c in mine %}<span class="chip">{{ c.code }} – {{ c.name }}{{ ' (' ~ c.school_year ~ ' · ' ~ c.term ~ ')' if c.school_year }}</span> {% else %}<span class="meta">chưa được phân công</span>{% endfor %}
+        </div>
+        {% endif %}
+        <details><summary class="small">Sửa thông tin{{ ' / đặt lại mật khẩu / xoá' if t.id != me.id }}</summary>
+          <form method="post" class="row" style="margin-top:8px"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="edit"><input type="hidden" name="id" value="{{ t.id }}">
+            <input type="text" name="full_name" value="{{ t.full_name }}" required aria-label="Họ tên" style="flex:1 1 160px;min-width:0">
+            <input type="text" name="username" value="{{ t.username }}" required aria-label="Tên đăng nhập" autocapitalize="none" style="flex:1 1 120px;min-width:0">
+            <button class="btn sm">Lưu</button></form>
+          {% if t.id != me.id %}
+          <form method="post" class="row" style="margin-top:6px"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="reset"><input type="hidden" name="id" value="{{ t.id }}">
+            <input type="text" name="new_password" minlength="6" required placeholder="Mật khẩu mới" aria-label="Mật khẩu mới cho {{ t.full_name }}" style="flex:1;min-width:0"><button class="btn sm">Đặt lại mật khẩu</button></form>
+          <form method="post" class="row" style="margin-top:6px" data-confirm="Bấm lần nữa để xoá"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ t.id }}">
+            <button class="btn sm danger">Xoá tài khoản</button><span class="meta small">Học phần và dữ liệu sinh viên vẫn giữ nguyên.</span></form>
+          {% endif %}
+        </details>
+      </div></div>
+    {% endfor %}</div>
+  </div>
+</div>
+{% endblock %}

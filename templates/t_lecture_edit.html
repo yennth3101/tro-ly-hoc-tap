@@ -1,0 +1,131 @@
+{% extends "base.html" %}
+{% from "_macros.html" import placement_select with context %}
+{% block main %}
+{{ head('t', 'Bài giảng', 'Sửa bài giảng' if lec else 'Soạn bài giảng bằng AI', 'Chọn tài liệu hoặc cả chương làm nguồn, chọn những phần muốn AI tạo, sau đó rà soát và chỉnh sửa từng phần trước khi lưu và công bố.') }}
+<form method="post" id="lec-form" class="grid2" style="grid-template-columns:minmax(0,1fr) minmax(0,2fr);align-items:start">
+  <input type="hidden" name="csrf" value="{{ csrf }}">{% if lec %}<input type="hidden" name="id" value="{{ lec.id }}">{% endif %}
+  <div class="panel">
+    <h3>1. Thông tin bài</h3>
+    <div class="field"><label for="title">Tên bài giảng</label><input id="title" name="title" type="text" value="{{ lec.title if lec }}" required></div>
+    <div class="field"><label for="placement">Chương / bài học</label>{{ placement_select('placement', lec.chapter_id if lec, lec.lesson_id if lec) }}</div>
+    <div class="row"><div class="field"><label for="minutes">Thời lượng (phút)</label><input id="minutes" name="minutes" type="number" min="15" step="5" value="{{ lec.minutes if lec else 90 }}"></div>
+      <div class="field"><label for="audience">Đối tượng</label><input id="audience" name="audience" type="text" value="{{ lec.audience if lec }}" placeholder="VD: SV năm 1 ngành CNTT"></div></div>
+    <div class="field"><label for="goals">Yêu cầu thêm cho AI</label><textarea id="goals" rows="3" style="min-height:70px" placeholder="VD: nhấn mạnh lỗi thụt lề; dùng ví dụ tính học phí"></textarea></div>
+
+    <h3>2. Tài liệu nguồn</h3>
+    {% if kb %}
+    <div class="row"><select id="pick-ch" aria-label="Chọn cả chương"><option value="">Chọn nhanh cả chương…</option>{% for ch, ls in structure() %}<option value="{{ ch.id }}">{{ ch.title }}</option>{% endfor %}</select></div>
+    <div class="list" style="max-height:260px;overflow:auto">{% for m in kb %}
+      <label class="check" style="padding:4px 0"><input type="checkbox" name="sources" value="{{ m.id }}" data-ch="{{ m.chapter_id or '' }}" {{ 'checked' if m.id in selected }}>
+        <span>{{ m.title }} <span class="meta small">{{ m.chapter or 'Chưa phân loại' }}{{ ' › ' ~ m.lesson if m.lesson }}</span></span></label>
+    {% endfor %}</div>
+    {% else %}<div class="empty small">Kho tri thức trống. <a href="{{ url_for('t_materials') }}">Đưa tài liệu vào kho</a> trước.</div>{% endif %}
+
+    <h3>3. Soạn theo mẫu của tôi</h3>
+    <div class="row">
+      <button class="btn ai" type="button" data-sample="docx" {{ 'disabled' if not ai_ok or not kb or not samples.get('docx') }}>Soạn giáo án theo mẫu (.docx)</button>
+      <button class="btn ai" type="button" data-sample="pptx" {{ 'disabled' if not ai_ok or not kb or not samples.get('pptx') }}>Soạn trình chiếu theo mẫu (.pptx)</button>
+      <label class="small" for="n_slides">Số slide</label><input id="n_slides" type="number" min="3" max="40" value="12" style="width:72px">
+    </div>
+    <p class="meta small" id="st2">{% if samples %}Đang dùng: {% for k, t in samples.items() %}{{ t.name }}.{{ k }}{{ ', ' if not loop.last }}{% endfor %}. Nội dung lấy từ tài liệu đã chọn{{ ' và các phần đã soạn ở mục 4' }}; mất khoảng 1–3 phút.{% else %}Chưa có mẫu. <a href="{{ url_for('t_lectures') }}">Tải giáo án mẫu / trình chiếu mẫu</a> ở trang Bài giảng.{% endif %}</p>
+    {% if samples and not samples.get('docx') %}<p class="meta small"><a href="{{ url_for('t_lectures') }}">Tải giáo án mẫu</a> để bật nút soạn giáo án.</p>{% endif %}
+    {% if samples and not samples.get('pptx') %}<p class="meta small"><a href="{{ url_for('t_lectures') }}">Tải trình chiếu mẫu</a> để bật nút soạn trình chiếu.</p>{% endif %}
+
+    <h3>Hoặc: AI tạo từng phần để rà soát trên web</h3>
+    {% for k, sec in sections.items() %}{% set label = sec[0] %}<label class="check"><input type="checkbox" class="task" value="{{ k }}" checked> {{ label }}</label>{% endfor %}
+    <button class="btn ai" type="button" id="run" {{ 'disabled' if not ai_ok or not kb }}>AI tạo các phần đã chọn</button>
+    <p class="meta small" id="st">{{ 'Mỗi phần mất khoảng 20–60 giây. Phần đã có nội dung sẽ được thay thế.' if ai_ok else 'AI chưa được cấu hình trên máy chủ; bạn vẫn có thể soạn thủ công.' }}</p>
+  </div>
+
+  <div class="panel">
+    <h3>4. Rà soát và chỉnh sửa nội dung</h3>
+    {% for k, sec in sections.items() %}{% set label = sec[0] %}
+    <div class="section-box">
+      <div class="row"><b class="spacer">{{ label }}</b>
+        <button class="btn sm" type="button" data-preview="{{ k }}">Xem trước</button>
+        <button class="btn sm ai" type="button" data-regen="{{ k }}" {{ 'disabled' if not ai_ok or not kb }}>AI tạo lại phần này</button></div>
+      <textarea id="sec-{{ k }}" name="{{ k }}" rows="{{ 14 if k == 'content' else 7 }}" style="font-family:var(--f-mono);font-size:.88rem">{{ lec[k] if lec }}</textarea>
+      <div class="md small" id="pv-{{ k }}" hidden></div>
+    </div>
+    {% endfor %}
+    <label class="check"><input type="checkbox" name="reviewed" value="1" {{ 'checked' if lec and lec.reviewed }}> Tôi đã rà soát, chỉnh sửa nội dung do AI tạo ra</label>
+    <label class="check"><input type="checkbox" name="published" value="1" {{ 'checked' if lec and lec.published }}> Công bố cho sinh viên</label>
+    <div class="row"><span class="spacer"></span>{% if lec %}<a class="btn" href="{{ url_for('t_export', id=lec.id) }}">Xuất theo mẫu</a>{% endif %}<a class="btn" href="{{ url_for('t_lectures') }}">Danh sách</a><button class="btn pri">Lưu bài giảng</button></div>
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const f = document.getElementById("lec-form"), st = document.getElementById("st");
+  document.getElementById("pick-ch")?.addEventListener("change", e => {
+    f.querySelectorAll("input[name=sources]").forEach(c => { if (c.dataset.ch === e.target.value) c.checked = true; });
+  });
+  document.querySelectorAll("[data-preview]").forEach(b => b.addEventListener("click", () => {
+    const k = b.dataset.preview, pv = document.getElementById("pv-" + k);
+    pv.hidden = !pv.hidden; pv.innerHTML = md(document.getElementById("sec-" + k).value);
+  }));
+  let busy = false;
+  async function gen(key) {
+    const sources = [...f.querySelectorAll("input[name=sources]:checked")].map(c => c.value).join(",");
+    if (!sources) throw new Error("Hãy chọn ít nhất một tài liệu nguồn.");
+    const ta = document.getElementById("sec-" + key);
+    await streamPost("{{ url_for('api_lecture_section') }}", {
+      section: key, sources, title: f.title.value, minutes: f.minutes.value, audience: f.audience.value,
+      goals: document.getElementById("goals").value, objectives: document.getElementById("sec-objectives").value
+    }, t => { ta.value = t; ta.scrollTop = ta.scrollHeight; });
+  }
+  async function runAll(keys) {
+    if (busy) return; busy = true;
+    document.querySelectorAll("#run,[data-regen]").forEach(b => b.disabled = true);
+    try {
+      for (const [i, k] of keys.entries()) {
+        st.innerHTML = `<span class="spin"></span> Đang tạo phần ${i + 1}/${keys.length}…`;
+        await gen(k);
+      }
+      st.textContent = "Xong. Hãy rà soát, chỉnh sửa từng phần rồi bấm Lưu bài giảng.";
+      if (!f.title.value) f.title.value = "Bài giảng mới";
+    } catch (e) { st.textContent = e.message; }
+    document.querySelectorAll("#run,[data-regen]").forEach(b => b.disabled = false);
+    busy = false;
+  }
+  document.getElementById("run")?.addEventListener("click", () => {
+    // objectives first so later sections can align with them
+    const keys = [...document.querySelectorAll(".task:checked")].map(c => c.value);
+    runAll(keys);
+  });
+  document.querySelectorAll("[data-regen]").forEach(b => b.addEventListener("click", () => runAll([b.dataset.regen])));
+  const st2 = document.getElementById("st2");
+  document.querySelectorAll("[data-sample]").forEach(b => b.addEventListener("click", async () => {
+    if (busy) return;
+    const sources = [...f.querySelectorAll("input[name=sources]:checked")].map(c => c.value).join(",");
+    if (!sources) { st2.textContent = "Hãy chọn ít nhất một tài liệu nguồn ở mục 2."; return; }
+    busy = true;
+    document.querySelectorAll("#run,[data-regen],[data-sample]").forEach(x => x.disabled = true);
+    const kind = b.dataset.sample, label = kind === "docx" ? "giáo án" : "trình chiếu";
+    const t0 = Date.now(), tick = setInterval(() => { st2.innerHTML = `<span class="spin"></span> AI đang soạn ${label} theo mẫu… ${Math.round((Date.now() - t0) / 1000)} giây`; }, 1000);
+    try {
+      const body = new FormData();
+      const vals = { kind, sources, title: f.title.value, minutes: f.minutes.value, audience: f.audience.value, placement: f.placement.value,
+                     goals: document.getElementById("goals").value, n_slides: document.getElementById("n_slides").value };
+      for (const k of ["objectives", "summary", "content", "examples", "review"]) vals[k] = document.getElementById("sec-" + k)?.value || "";
+      for (const [k, v] of Object.entries(vals)) body.append(k, v);
+      const res = await fetch("{{ url_for('api_lecture_by_sample') }}", { method: "POST", body, headers: { "X-CSRF": CSRF } });
+      if (!res.ok) { let m = "Lỗi " + res.status; try { m = (await res.json()).error || m; } catch {} throw new Error(m); }
+      const text = await res.text();
+      const err = text.indexOf("[[ERROR]]");
+      if (err >= 0) throw new Error(text.slice(err + 9));
+      const m = text.match(/F:(\S+)/);
+      if (!m) throw new Error("Không nhận được tệp kết quả, hãy thử lại.");
+      const name = (f.title.value || "Bai giang") + " - " + (kind === "docx" ? "Giao an" : "Trinh chieu");
+      location.href = "{{ url_for('t_download', name='__N__') }}".replace("__N__", m[1]) + "?ten=" + encodeURIComponent(name);
+      st2.textContent = `Xong sau ${Math.round((Date.now() - t0) / 1000)} giây. Tệp ${label} đang được tải về — mở bằng Word/PowerPoint để chỉnh sửa.`;
+    } catch (e) { st2.textContent = e.message; }
+    clearInterval(tick);
+    document.querySelectorAll("#run,[data-regen]").forEach(x => x.disabled = false);
+    document.querySelectorAll("[data-sample]").forEach(x => x.disabled = false);
+    busy = false;
+  }));
+});
+</script>
+{% endblock %}

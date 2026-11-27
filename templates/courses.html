@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block main %}
+{{ head('a', 'Học phần', 'Học phần của bạn', 'Mỗi học phần có học liệu, bài giảng, ngân hàng câu hỏi và danh sách sinh viên riêng.' if me.role == 'teacher' else 'Nhập mã lớp do giảng viên cung cấp để tham gia học phần.') }}
+{% set year_list, year_now = years %}
+{% if new %}<div class="notice row"><span class="spacer">Học phần <b>{{ new.code }} – {{ new.name }}</b> chưa có giảng viên phụ trách.</span>
+  <a class="btn sm pri" href="{{ url_for('t_assign', nam=new.school_year, ky=new.term, hl=new.id) }}#c{{ new.id }}">Phân công ngay</a></div>{% endif %}
+{% if me.role == 'teacher' and not is_admin %}
+<div class="notice">Học phần do quản trị viên tạo và gán cho bạn. Cần thêm học phần, hãy liên hệ quản trị viên.</div>
+{% elif me.role == 'teacher' %}
+<form class="panel" method="post"><h3>Tạo học phần mới</h3>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="create">
+  <div class="row">
+    <div class="field w140"><label for="school_year">Năm học</label><select id="school_year" name="school_year" required>{% for y in year_list %}<option {{ 'selected' if y == year_now }}>{{ y }}</option>{% endfor %}</select></div>
+    <div class="field w140"><label for="term">Học kỳ</label><select id="term" name="term" required>{% for t in terms %}<option>{{ t }}</option>{% endfor %}</select></div>
+    <div class="field w140"><label for="code">Mã học phần</label><input id="code" name="code" type="text" placeholder="VD: TIN101" required></div>
+    <div class="field"><label for="name">Tên học phần</label><input id="name" name="name" type="text" placeholder="VD: Lập trình Python cơ bản" required></div>
+  </div>
+  <div><button class="btn pri">Tạo học phần</button></div>
+</form>
+{% else %}
+<form class="panel" method="post"><h3>Tham gia học phần</h3>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="join">
+  <div class="row"><div class="field" style="max-width:240px"><label for="join_code">Mã lớp</label><input id="join_code" name="join_code" type="text" required></div><button class="btn pri">Tham gia</button></div>
+</form>
+{% endif %}
+<div class="panel"><h3>Danh sách học phần ({{ rows|length }})</h3>
+{% if rows %}<div class="course-list">{% for c, n in rows %}
+  <div class="course-card {{ 'cur' if course and c.id == course.id }}">
+    <dl class="kv">
+      <div><dt>Học phần</dt><dd><b>{{ c.code }} – {{ c.name }}</b>{% if c.school_year %} <span class="chip">{{ c.school_year }} · {{ c.term }}</span>{% endif %}{% if course and c.id == course.id %} <span class="chip t">Đang mở</span>{% endif %}</dd></div>
+      {% if me.role == 'teacher' %}
+      <div><dt>Số sinh viên</dt><dd>{{ n }}</dd></div>
+      <div><dt>Mã lớp</dt><dd><span class="code">{{ c.join_code }}</span></dd></div>
+      <div><dt>Link mời</dt><dd><span class="code invite" data-code="{{ c.join_code }}"></span></dd></div>
+      <div><dt>Giảng viên phụ trách</dt><dd>{% for t in assigned.get(c.id, []) %}{{ t.full_name }}{{ ', ' if not loop.last }}{% else %}<span class="meta">{{ 'Chưa gán' if is_admin else '—' }}</span>{% endfor %}</dd></div>
+      {% endif %}
+    </dl>
+    <div class="row course-actions">
+      <form class="inline" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="switch"><input type="hidden" name="course_id" value="{{ c.id }}"><button class="btn sm">Mở</button></form>
+      {% if me.role == 'teacher' %}<form class="inline" method="post" data-confirm="Mã cũ sẽ mất hiệu lực, bấm lần nữa"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="regen"><input type="hidden" name="course_id" value="{{ c.id }}"><button class="btn sm">Đổi mã lớp</button></form>{% endif %}
+      {% if is_admin %}
+      <button class="btn sm" type="button" onclick="document.getElementById('edit-{{ c.id }}').hidden = !document.getElementById('edit-{{ c.id }}').hidden">Sửa</button>
+      <form class="inline" method="post" data-confirm="Bấm lần nữa để xoá học phần"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="course_id" value="{{ c.id }}"><button class="btn sm danger" title="Chỉ xoá được học phần trống">Xoá</button></form>
+      {% endif %}
+    </div>
+    {% if is_admin %}
+    <form method="post" id="edit-{{ c.id }}" class="row" hidden>
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="edit"><input type="hidden" name="course_id" value="{{ c.id }}">
+      <div class="field w140"><label for="ey{{ c.id }}">Năm học</label><select id="ey{{ c.id }}" name="school_year">{% for y in year_list %}<option {{ 'selected' if y == (c.school_year or year_now) }}>{{ y }}</option>{% endfor %}{% if c.school_year and c.school_year not in year_list %}<option selected>{{ c.school_year }}</option>{% endif %}</select></div>
+      <div class="field w140"><label for="et{{ c.id }}">Học kỳ</label><select id="et{{ c.id }}" name="term">{% for t in terms %}<option {{ 'selected' if t == c.term }}>{{ t }}</option>{% endfor %}</select></div>
+      <div class="field w140"><label for="ec{{ c.id }}">Mã học phần</label><input id="ec{{ c.id }}" name="code" type="text" value="{{ c.code }}" required></div>
+      <div class="field"><label for="en{{ c.id }}">Tên học phần</label><input id="en{{ c.id }}" name="name" type="text" value="{{ c.name }}" required></div>
+      <button class="btn pri">Lưu</button>
+    </form>
+    {% endif %}
+  </div>{% endfor %}</div>
+{% else %}<div class="empty">Chưa có học phần nào.</div>{% endif %}
+{% if is_admin %}<p class="meta small">Giao học phần cho giảng viên ở mục <a href="{{ url_for('t_assign') }}">Phân công giảng dạy</a>.</p>{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}<script>document.querySelectorAll('.invite').forEach(e => e.textContent = location.origin + '/dang-ky?ma=' + e.dataset.code);</script>{% endblock %}

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% from "_macros.html" import placement_select with context %}
+{% block main %}
+{{ head('t', 'Ngân hàng câu hỏi', ('Duyệt câu hỏi do AI tạo' if d.status == 'pending' else 'Sửa câu hỏi') if q else 'Thêm câu hỏi', 'Kiểm tra nội dung, đáp án, giải thích và phân loại; chỉnh sửa nếu cần rồi duyệt.') }}
+<form class="panel" method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">{% if q %}<input type="hidden" name="id" value="{{ q.id }}">{% endif %}
+  <div class="row">
+    <div class="field"><label for="placement">Chương / bài học</label>{{ placement_select('placement', d.chapter_id, d.lesson_id) }}</div>
+    <div class="field"><label for="topic">Chủ đề</label><input id="topic" name="topic" type="text" value="{{ d.topic }}"></div>
+  </div>
+  <div class="row">
+    <div class="field"><label for="component">Thành phần kiến thức / kỹ năng được đo</label><input id="component" name="component" type="text" value="{{ d.component }}" placeholder="VD: Viết điều kiện ghép với and/or"></div>
+    <div class="field w140"><label for="skill_type">Loại</label><select id="skill_type" name="skill_type">{% for t in ['Kiến thức', 'Kỹ năng'] %}<option {{ 'selected' if d.skill_type == t }}>{{ t }}</option>{% endfor %}</select></div>
+    <div class="field w140"><label for="level">Mức độ nhận thức</label><select id="level" name="level">{% for lv in LEVELS %}<option {{ 'selected' if d.level == lv }}>{{ lv }}</option>{% endfor %}</select></div>
+  </div>
+  <div class="field"><label for="stem">Câu hỏi</label><textarea id="stem" name="stem" rows="3" style="min-height:70px" required>{{ d.stem }}</textarea></div>
+  <div class="tbl-wrap"><table class="t"><thead><tr><th>Đúng</th><th>Phương án</th><th>Lỗi/quan niệm sai nếu sinh viên chọn phương án này</th></tr></thead><tbody>
+    {% for i in range(4) %}<tr>
+      <td><label class="check"><input type="radio" name="answer" value="{{ i }}" {{ 'checked' if d.answer == i }}> {{ LETTERS[i] }}</label></td>
+      <td style="white-space:normal;min-width:240px"><input name="opt{{ i }}" type="text" value="{{ d.options[i] }}" aria-label="Phương án {{ LETTERS[i] }}" required></td>
+      <td style="white-space:normal;min-width:240px"><input name="err{{ i }}" type="text" value="{{ d.errors[i] if d.errors|length > i }}" aria-label="Lỗi của phương án {{ LETTERS[i] }}" placeholder="(để trống với đáp án đúng)"></td>
+    </tr>{% endfor %}
+  </tbody></table></div>
+  <div class="field"><label for="explanation">Giải thích đáp án</label><textarea id="explanation" name="explanation" rows="2" style="min-height:60px">{{ d.explanation }}</textarea></div>
+  <div class="row">
+    <label class="check"><input type="checkbox" name="approve" value="1" checked> Duyệt câu hỏi (dùng được trong đề và luyện tập)</label>
+    <span class="spacer"></span>
+    <a class="btn" href="{{ url_for('t_questions') }}">Huỷ</a>
+    {% if q and d.status == 'pending' %}<button class="btn" name="next" value="1">Lưu và duyệt câu tiếp theo</button>{% endif %}
+    <button class="btn pri">Lưu</button>
+  </div>
+</form>
+{% endblock %}

@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_macros.html" import rate_bars %}
+{% block main %}
+{{ head('s', 'Tiến trình', 'Tiến trình học tập', 'Điểm số, tỉ lệ hoàn thành, kết quả theo từng chủ đề và khuyến nghị việc nên học tiếp theo.') }}
+<div class="stats">
+  <div class="stat"><b>{{ attempts|length }}</b><span>lần làm bài</span></div>
+  <div class="stat"><b>{{ '%.1f'|format(series|map(attribute=1)|sum / series|length) if series else '—' }}</b><span>điểm trung bình (thang 10)</span></div>
+  <div class="stat"><b>{{ '%.1f'|format(series[-1][1]) if series else '—' }}</b><span>lần gần nhất</span></div>
+  <div class="stat"><b>{{ ((100 * completion[0] / completion[1])|round|int ~ '%') if completion[1] else '—' }}</b><span>hoàn thành tài liệu ({{ completion[0] }}/{{ completion[1] }})</span></div>
+  <div class="stat"><b class="{{ 'good' if trend and trend > 0.2 else 'bad' if trend and trend < -0.2 else '' }}">{{ ('%+.1f'|format(trend)) if trend is not none else '—' }}</b><span>tiến bộ (gần đây so với ban đầu)</span></div>
+</div>
+
+<div class="panel"><h3>Khuyến nghị học tập tiếp theo</h3>
+  {% if recs %}<ol class="list" style="padding-left:1.2em;margin:0">{% for r in recs %}<li style="padding:6px 0">{{ r.text }}
+    {% for mid, title in r.mats %}<a class="small" href="{{ url_for('s_read', mid=mid) }}">📖 {{ title }}</a> {% endfor %}
+    {% if r.practice %}<a class="small" href="{{ url_for('s_quiz') }}">Luyện tập</a>{% endif %}
+    {% if r.exam_id %}<a class="small" href="{{ url_for('s_quiz') }}">Đến bài kiểm tra</a>{% endif %}</li>{% endfor %}</ol>
+  {% else %}<p class="good">Bạn đang học rất tốt, hãy tiếp tục duy trì!</p>{% endif %}
+  <div class="row"><button class="btn ai" id="adv" type="button" {{ 'disabled' if not ai_ok }}>Nhận lời khuyên cá nhân từ AI</button></div>
+  <div class="md reader" id="adv-out"></div>
+</div>
+
+<div class="panel"><h3>Điểm qua các lần làm bài</h3>{{ line_chart(series) }}</div>
+<div class="grid2">
+  <div class="panel"><h3>Kết quả theo chủ đề</h3>{{ rate_bars(bd.topics|sort(attribute='correct_rate'), good=True) }}</div>
+  <div class="panel"><h3>Kết quả theo chương</h3>{{ rate_bars(bd.chapters|sort(attribute='correct_rate'), good=True) }}</div>
+  <div class="panel"><h3>Hoàn thành theo bài học</h3>{% if lessons %}<div class="tbl-wrap"><table class="t small"><tbody>{% for l in lessons %}<tr><td>{{ l.chapter }} › {{ l.lesson }}</td><td>{{ l.done }}/{{ l.total }}</td><td class="tick">{{ '✓' if l.done >= l.total }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<div class="empty">Chưa có bài học.</div>{% endif %}</div>
+</div>
+<div class="panel"><h3>Lịch sử làm bài</h3>
+  {% if attempts %}<div class="tbl-wrap"><table class="t"><thead><tr><th>Thời gian</th><th>Bài</th><th>Đúng</th><th>Điểm</th><th></th></tr></thead><tbody>
+  {% for a in attempts %}<tr><td>{{ a.submitted_at|dt }}</td><td>{{ a.title }}</td><td>{{ a.score }}/{{ a.total }}</td><td>{{ '%.1f'|format(10 * a.score / a.total) }}</td><td><a href="{{ url_for('s_attempt', aid=a.id) }}">Xem lại</a></td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<div class="empty">Bạn chưa làm bài nào. <a href="{{ url_for('s_quiz') }}">Làm bài trắc nghiệm</a></div>{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const b = document.getElementById("adv"), out = document.getElementById("adv-out");
+  b?.addEventListener("click", async () => {
+    b.disabled = true; out.innerHTML = '<span class="spin"></span>';
+    try { await streamPost("{{ url_for('api_advice') }}", {}, t => out.innerHTML = md(t)); }
+    catch (e) { out.innerHTML = '<p class="bad">' + esc(e.message) + "</p>"; }
+    b.disabled = false;
+  });
+});
+</script>
+{% endblock %}

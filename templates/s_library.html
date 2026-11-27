@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block main %}
+{{ head('s', 'Học tập', 'Đọc và khai thác tài liệu', course.code ~ ' – ' ~ course.name ~ '. Chọn chương, bài học và đọc tài liệu giảng viên cung cấp; đánh dấu “Đã học xong” để theo dõi tiến độ.') }}
+<div class="panel">
+  <div class="row"><b>Tiến độ học tài liệu: {{ completion[0] }}/{{ completion[1] }}</b><span class="spacer"></span>
+    <form method="get" class="field" style="max-width:300px"><select name="chuong" aria-label="Chọn chương" onchange="this.form.submit()"><option value="">Tất cả chương</option>{% for ch, _ in structure() %}<option value="{{ ch.id }}" {{ 'selected' if sel_ch == ch.id }}>{{ ch.title }}</option>{% endfor %}</select></form></div>
+  {% if completion[1] %}<div class="progressbar"><div style="width:{{ (100 * completion[0] / completion[1])|round|int }}%"></div></div>{% endif %}
+</div>
+{% macro mat_row(m) %}
+  <div class="mat"><span class="tick" aria-label="{{ 'đã học xong' if m.id in done else 'chưa học' }}">{{ '✓' if m.id in done else '○' }}</span>
+    <a href="{{ url_for('s_read', mid=m.id) }}"><b>{{ m.title }}</b></a> <span class="chip">{{ m.kind|upper }}</span>
+    {% if m.file_name %}<a class="small" href="{{ url_for('material_file', mid=m.id) }}">tải tệp gốc</a>{% endif %}</div>
+{% endmacro %}
+{% if tree or loose %}<div class="tree">
+  {% for ch, lessons in tree %}
+  <div class="chap"><h3>{{ ch.title }}</h3>
+    {% for m in mats if m.chapter_id == ch.id and not m.lesson_id %}{{ mat_row(m) }}{% endfor %}
+    {% for l in lecs if l.chapter_id == ch.id and not l.lesson_id %}<div class="mat"><span class="chip t">Bài giảng</span> <a href="{{ url_for('s_lecture', lid=l.id) }}">{{ l.title }}</a></div>{% endfor %}
+    {% for les in lessons %}
+    <div class="les"><b>{{ les.title }}</b>
+      {% for m in mats if m.lesson_id == les.id %}{{ mat_row(m) }}{% else %}<span class="meta small">Chưa có tài liệu.</span>{% endfor %}
+      {% for l in lecs if l.lesson_id == les.id %}<div class="mat"><span class="chip t">Bài giảng</span> <a href="{{ url_for('s_lecture', lid=l.id) }}">{{ l.title }}</a></div>{% endfor %}
+      <div class="row small"><a href="{{ url_for('s_chat', pham_vi=ch.id ~ ':' ~ les.id) }}">Hỏi trợ lý AI về bài này</a></div>
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+  {% if loose and not sel_ch %}<div class="chap"><h3>Tài liệu khác</h3>{% for m in loose %}{{ mat_row(m) }}{% endfor %}</div>{% endif %}
+</div>
+{% else %}<div class="empty">Giảng viên chưa đưa tài liệu nào lên.</div>{% endif %}
+{% endblock %}

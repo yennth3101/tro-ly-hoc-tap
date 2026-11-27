@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block main %}
+{{ head('t', 'Bài giảng', 'Soạn bài giảng bằng AI', 'AI xây dựng mục tiêu, tóm tắt, nội dung, ví dụ minh hoạ và câu hỏi ôn tập từ tài liệu trong kho tri thức; giảng viên rà soát và chỉnh sửa.') }}
+<div><a class="btn pri" href="{{ url_for('t_lecture_edit') }}">Soạn bài giảng mới</a></div>
+<div class="panel">
+  <div class="card-h"><h3>Mẫu soạn bài của tôi</h3><span class="meta small">AI sẽ soạn theo đúng cấu trúc và định dạng của mẫu bạn tải lên</span></div>
+  <div class="samples">
+  {% for kind, label, accept, hint in [('docx', 'Giáo án mẫu (Word)', '.docx', 'Tải một giáo án bạn đã soạn (hoặc mẫu của khoa). AI giữ nguyên tiêu đề các mục, bảng, phông chữ và viết nội dung mới cho bài học.'), ('pptx', 'Trình chiếu mẫu (PowerPoint)', '.pptx', 'Slide 1 dùng làm trang bìa, slide 2 làm khuôn cho mọi slide nội dung, slide cuối (nếu có từ 3 slide) giữ làm slide kết thúc.')] %}
+    {% set cur = samples.get(kind) %}
+    <div class="sample-box">
+      <b>{{ label }}</b>
+      {% if cur %}<div class="row"><span class="chip t">Đang dùng</span><span class="small">{{ cur.name }}.{{ kind }}</span>
+        <form class="inline" method="post" action="{{ url_for('t_lecture_samples') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="{{ kind }}"><button class="btn sm" name="action" value="clear">Bỏ mẫu</button></form></div>
+      {% else %}<p class="meta small">Chưa có mẫu.</p>{% endif %}
+      <p class="meta small">{{ hint }}</p>
+      <form method="post" action="{{ url_for('t_lecture_samples') }}" enctype="multipart/form-data" class="row">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="kind" value="{{ kind }}">
+        <input type="file" name="file" accept="{{ accept }}" required aria-label="Chọn tệp {{ label }}" style="flex:1;min-width:0">
+        <input type="text" name="instructions" placeholder="Ghi chú cho AI (tuỳ chọn)" aria-label="Ghi chú cho AI" style="flex:1 1 100%" value="{{ cur.instructions if cur }}">
+        <button class="btn sm pri">{{ 'Thay mẫu' if cur else 'Tải mẫu lên' }}</button>
+      </form>
+    </div>
+  {% endfor %}
+  </div>
+  <p class="meta small">Cách dùng: bấm <b>Soạn bài giảng mới</b>, chọn tài liệu nguồn, rồi bấm <b>Soạn giáo án theo mẫu</b> hoặc <b>Soạn trình chiếu theo mẫu</b> — tệp Word/PowerPoint được tải về để bạn chỉnh tiếp.</p>
+</div>
+<div class="panel"><h3>Bài giảng ({{ rows|length }})</h3>
+{% if rows %}<div class="list">{% for l in rows %}
+  <div class="item"><div class="body"><b>{{ l.title }}</b>
+      {% if l.reviewed %}<span class="chip t">Đã rà soát</span>{% else %}<span class="chip bad">Chưa rà soát</span>{% endif %}
+      {% if l.published %}<span class="chip s">Đã công bố</span>{% else %}<span class="chip off">Nháp</span>{% endif %}
+    <div class="meta">{{ l.chapter or 'Chưa phân loại' }}{{ ' › ' ~ l.lesson if l.lesson }} · {{ l.minutes }} phút · cập nhật {{ l.updated_at|dt }}</div></div>
+    <a class="btn sm" href="{{ url_for('t_lecture_edit', id=l.id) }}">Sửa</a>
+    <a class="btn sm" href="{{ url_for('s_lecture', lid=l.id) }}">Xem</a>
+    <a class="btn sm" href="{{ url_for('t_export', id=l.id) }}">Xuất theo mẫu</a>
+    <form class="inline" method="post" action="{{ url_for('t_lecture_delete', lid=l.id) }}" data-confirm="Bấm lần nữa để xoá"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm danger">Xoá</button></form>
+  </div>{% endfor %}</div>
+{% else %}<div class="empty">Chưa có bài giảng.</div>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "_macros.html" import placement_select with context %}
+{% block main %}
+{{ head('s', 'Đánh giá', 'Làm bài trắc nghiệm', 'Làm đề kiểm tra giảng viên giao hoặc tự luyện tập theo chương, bài học. Nộp bài là có kết quả ngay, kèm đáp án, giải thích và gợi ý tài liệu cần học lại.') }}
+{% if practice_open %}<div class="notice">Bạn có bài đang làm dở: <b>{{ practice_open.title }}</b>. <a href="{{ url_for('s_attempt', aid=practice_open.id) }}">Tiếp tục</a></div>{% endif %}
+<div class="panel"><h3>Đề kiểm tra</h3>
+  {% if exams %}<div class="list">{% for e, st, n in exams %}
+    <div class="item"><div class="body"><b>{{ e.title }}</b> {% if st.status == 'mở' %}<span class="chip t">Đang mở</span>{% else %}<span class="chip off">{{ st.status|capitalize }}</span>{% endif %}
+      <div class="meta small">{{ n }} câu · {{ (e.time_limit ~ ' phút') if e.time_limit else 'không giới hạn thời gian' }} · đã làm {{ st.used }}{{ ('/' ~ e.max_attempts) if e.max_attempts }} lượt
+        {% if e.closes_at %} · đóng lúc {{ e.closes_at|dt }}{% endif %}{% if st.best is not none %} · điểm cao nhất {{ '%.1f'|format(st.best) }}{% endif %}</div>
+      {% if e.description %}<div class="meta small">{{ e.description }}</div>{% endif %}</div>
+      {% if st.open_att %}<a class="btn pri sm" href="{{ url_for('s_attempt', aid=st.open_att) }}">Làm tiếp</a>
+      {% elif st.status == 'mở' %}<form class="inline" method="post" action="{{ url_for('s_exam_start', eid=e.id) }}" data-confirm="{{ ('Bắt đầu tính giờ ' ~ e.time_limit ~ ' phút? Bấm lần nữa') if e.time_limit else 'Bấm lần nữa để bắt đầu' }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn pri sm">Làm bài</button></form>{% endif %}
+    </div>{% endfor %}</div>
+  {% else %}<div class="empty">Chưa có đề kiểm tra nào được giao.</div>{% endif %}
+</div>
+<form class="panel" method="post" action="{{ url_for('s_practice_start') }}"><h3>Tự luyện tập</h3>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% if total %}
+  <div class="row">
+    <div class="field"><label for="placement">Nội dung</label>{{ placement_select('placement', empty='Toàn bộ học phần (' ~ total ~ ' câu)') }}</div>
+    <div class="field w140"><label for="level">Mức độ</label><select id="level" name="level"><option value="">Mọi mức độ</option>{% for lv in LEVELS %}<option>{{ lv }}</option>{% endfor %}</select></div>
+    <div class="field w140"><label for="n">Số câu</label><input id="n" name="n" type="number" min="1" max="40" value="10"></div>
+    <button class="btn pri">Bắt đầu luyện tập</button>
+  </div>
+  {% else %}<div class="empty">Học phần chưa có câu hỏi luyện tập.</div>{% endif %}
+</form>
+{% endblock %}

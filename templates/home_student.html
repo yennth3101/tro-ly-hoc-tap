@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block main %}
+{% from "_icons.html" import icon %}
+<section class="hero">
+  <div>
+    <p class="hello">Xin chào, {{ me.full_name }}</p>
+    <h2>{{ course.name }}</h2>
+    <p class="meta">{{ course.code }}</p>
+  </div>
+</section>
+
+<div class="cols">
+  <section class="card accent">
+    <div class="card-h"><h3>{{ icon('book') }} Học tiếp</h3><span class="meta">{{ done }}/{{ total }} tài liệu</span></div>
+    {% if total %}<div class="progressbar"><div style="width:{{ (100 * done / total)|round|int }}%"></div></div>{% endif %}
+    {% if nxt %}
+      <p class="next-title">{{ nxt.title }}</p>
+      <p class="meta small">{{ nxt.chapter or 'Tài liệu khác' }}{{ ' › ' ~ nxt.lesson if nxt.lesson }}</p>
+      <div><a class="btn pri" href="{{ url_for('s_read', mid=nxt.id) }}">Đọc tài liệu {{ icon('arrow', 16) }}</a></div>
+    {% elif total %}<p class="good"><b>Bạn đã học xong tất cả tài liệu.</b></p>
+    {% else %}<p class="meta">Giảng viên chưa đưa tài liệu lên.</p>{% endif %}
+  </section>
+  <section class="card">
+    <div class="card-h"><h3>{{ icon('check') }} Bài kiểm tra đang mở</h3></div>
+    {% if open_exams %}<ul class="feed">{% for e, st, n in open_exams %}
+      <li><span><b>{{ e.title }}</b><small>{{ n }} câu{{ ' · ' ~ e.time_limit ~ ' phút' if e.time_limit }}{{ ' · đóng ' ~ (e.closes_at|dt) if e.closes_at }}</small></span>
+        {% if st.open_att %}<a class="btn sm pri" href="{{ url_for('s_attempt', aid=st.open_att) }}">Làm tiếp</a>{% else %}<a class="btn sm pri" href="{{ url_for('s_quiz') }}">Làm bài</a>{% endif %}</li>{% endfor %}</ul>
+    {% else %}<p class="meta">Không có bài kiểm tra nào cần làm. <a href="{{ url_for('s_quiz') }}">Tự luyện tập</a></p>{% endif %}
+  </section>
+</div>
+
+<section class="tiles">
+  <a class="tile" href="{{ url_for('s_library') }}">{{ icon('book') }}<b>{{ ((100 * done / total)|round|int ~ '%') if total else '—' }}</b><span>hoàn thành tài liệu</span></a>
+  <a class="tile" href="{{ url_for('s_results') }}">{{ icon('chart') }}<b>{{ '%.1f'|format(avg) if avg is not none else '—' }}</b><span>điểm trung bình</span></a>
+  <a class="tile" href="{{ url_for('s_results') }}">{{ icon('check') }}<b>{{ series|length }}</b><span>lần làm bài</span></a>
+  <a class="tile" href="{{ url_for('s_results') }}">{{ icon('trend') }}<b>{{ '%.1f'|format(series[-1][1]) if series else '—' }}</b><span>lần gần nhất</span></a>
+</section>
+
+<section class="card">
+  <div class="card-h"><h3>{{ icon('chat') }} Hỏi trợ lý AI</h3><span class="meta small">AI trả lời dựa trên tài liệu của giảng viên</span></div>
+  <div class="quick in">
+    <a href="{{ url_for('s_chat', che_do='explain') }}">{{ icon('spark') }}<b>Giải thích khái niệm</b><span>khái niệm khó hiểu</span></a>
+    <a href="{{ url_for('s_chat', che_do='example') }}">{{ icon('list') }}<b>Cho ví dụ</b><span>minh hoạ dễ hiểu</span></a>
+    <a href="{{ url_for('s_chat', che_do='exercise') }}">{{ icon('pen') }}<b>Hướng dẫn giải bài</b><span>gợi ý từng bước</span></a>
+    <a href="{{ url_for('s_chat', che_do='check') }}">{{ icon('quiz') }}<b>Kiểm tra hiểu bài</b><span>AI đặt câu hỏi cho bạn</span></a>
+  </div>
+</section>
+
+{% if recs %}
+<section class="card">
+  <div class="card-h"><h3>{{ icon('trend') }} Gợi ý cho bạn</h3><a class="small" href="{{ url_for('s_results') }}">Xem tiến trình</a></div>
+  <ul class="todo">{% for r in recs %}<li>{{ icon('arrow') }}<span>{{ r.text }}{% for mid, title in r.mats %} <a class="small" href="{{ url_for('s_read', mid=mid) }}">{{ title }}</a>{% endfor %}</span></li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% endblock %}

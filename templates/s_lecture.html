@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% block main %}
+{{ head('s', 'Bài giảng', lec.title, lec.minutes ~ ' phút') }}
+<div class="row"><a class="btn sm" href="{{ url_for('s_library', chuong=lec.chapter_id) }}">← Danh sách tài liệu</a>
+  {% if me.role == 'teacher' %}<a class="btn sm" href="{{ url_for('t_lecture_edit', id=lec.id) }}">Sửa bài giảng</a>{% endif %}</div>
+<article class="panel md reader">
+  {% for k, sec in sections.items() %}{% if lec[k] and lec[k].strip() %}<h3>{{ sec[0] }}</h3>{{ lec[k]|md }}{% endif %}{% endfor %}
+</article>
+{% endblock %}

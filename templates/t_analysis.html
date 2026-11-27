@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% from "_macros.html" import rate_bars %}
+{% block main %}
+{{ head('t', 'Theo dõi', 'Phân tích lỗi của người học', 'Câu hỏi thường sai, kiến thức/kỹ năng còn yếu, lỗi phân loại theo thành phần kiến thức và lỗi phổ biến của cả lớp; AI đề xuất nội dung cần bổ sung hoặc dạy lại.') }}
+<form class="row" method="get">
+  <div class="field" style="max-width:300px"><label for="ch">Chương</label><select id="ch" name="chuong"><option value="">Toàn học phần</option>{% for ch, _ in structure() %}<option value="{{ ch.id }}" {{ 'selected' if sel_ch == ch.id }}>{{ ch.title }}</option>{% endfor %}</select></div>
+  <div class="field" style="max-width:300px"><label for="de">Đề kiểm tra</label><select id="de" name="de"><option value="">Mọi bài làm</option>{% for e in exams %}<option value="{{ e.id }}" {{ 'selected' if sel_ex == e.id }}>{{ e.title }}</option>{% endfor %}</select></div>
+  <button class="btn">Xem</button><span class="meta">{{ bd.rows|length }} câu trả lời được phân tích</span>
+</form>
+
+<div class="grid2">
+  <div class="panel"><h3>Kiến thức / kỹ năng còn yếu</h3>
+    {% set weak = bd.components|selectattr('total', 'ge', 1)|list %}
+    {% if weak %}<div class="bars">{% for t in weak[:12] %}
+      <div class="bar"><span class="lab" title="{{ t.name }}"><span class="chip {{ 's' if t.skill_type == 'Kỹ năng' else '' }}">{{ 'KN' if t.skill_type == 'Kỹ năng' else 'KT' }}</span> {{ t.name }}</span>
+        <div class="track"><div class="fill" style="width:{{ (t.rate * 100)|round|int }}%"></div></div><span class="v">{{ t.wrong }}/{{ t.total }} sai</span></div>{% endfor %}</div>
+      <p class="meta small">KT = kiến thức, KN = kỹ năng. Sắp xếp theo tỉ lệ sai.</p>
+    {% else %}<div class="empty">Chưa có dữ liệu bài làm.</div>{% endif %}
+  </div>
+  <div class="panel"><h3>Tỉ lệ sai theo chương và mức độ</h3>{{ rate_bars(bd.chapters) }}<div style="height:8px"></div>{{ rate_bars(bd.levels) }}</div>
+</div>
+
+<div class="panel"><h3>Lỗi phổ biến của cả lớp</h3>
+  {% if errors %}<div class="tbl-wrap"><table class="t"><thead><tr><th>Lỗi / quan niệm sai</th><th>Thành phần kiến thức</th><th>Số sinh viên</th><th>Số lượt</th></tr></thead><tbody>
+    {% for e in errors[:15] %}<tr><td style="white-space:normal;min-width:240px"><b>{{ e.error }}</b><div class="meta small">VD: {{ e.examples[0] }}</div></td><td style="white-space:normal">{{ e.component }}</td><td>{{ e.students }}</td><td>{{ e.n }}</td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<div class="empty">Chưa có lỗi nào được ghi nhận.</div>{% endif %}
+</div>
+
+<div class="panel"><h3>Phân loại lỗi theo thành phần kiến thức</h3>
+  {% if by_comp %}{% for comp, items in by_comp[:12] %}
+    <details {{ 'open' if loop.index <= 3 }}><summary>{{ comp }} — {{ items|sum(attribute='n') }} lượt sai</summary>
+      <ul class="small">{% for e in items %}<li>{{ e.error }} <span class="meta">({{ e.n }} lượt, {{ e.students }} SV)</span></li>{% endfor %}</ul></details>
+  {% endfor %}{% else %}<div class="empty">Chưa có dữ liệu.</div>{% endif %}
+</div>
+
+<div class="panel"><h3>Câu hỏi sinh viên thường trả lời sai</h3>
+  {% if hard %}<div class="list">{% for h in hard %}
+    <div class="item"><span class="chip bad">{{ (100 * h.rate)|round|int }}% sai</span><div class="body"><b>{{ h.stem }}</b> <span class="meta small">{{ h.level }} · {{ h.component or h.topic }}</span>
+      <div class="meta small">Đáp án đúng: {{ h.right }} · {{ h.wrong }}/{{ h.n }} lượt sai</div>
+      <ul class="small" style="margin:4px 0 0">{% for text, err, k in h.picks %}<li>Chọn “{{ text }}” — {{ k }} lượt{% if err %}: <i>{{ err }}</i>{% endif %}</li>{% endfor %}</ul></div></div>
+  {% endfor %}</div>{% else %}<div class="empty">Chưa có dữ liệu bài làm.</div>{% endif %}
+</div>
+
+<div class="panel">
+  <div class="row"><h3 class="spacer">AI đề xuất nội dung cần bổ sung hoặc giảng dạy lại</h3><button class="btn ai" id="run" type="button" {{ 'disabled' if not ai_ok or not bd.rows }}>{{ 'Phân tích lại' if last else 'Phân tích bằng AI' }}</button></div>
+  <p class="meta" id="st">{% if last %}Lần gần nhất: {{ last.created_at|dt }} ({{ last.scope }}){% elif not bd.rows %}Cần có bài làm của sinh viên để phân tích.{% else %}AI đọc toàn bộ số liệu lỗi ở trên và câu hỏi sinh viên đã hỏi trợ lý.{% endif %}</p>
+  <div class="md reader" id="out">{{ last.content|md if last }}</div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const b = document.getElementById("run"), st = document.getElementById("st"), out = document.getElementById("out");
+  b?.addEventListener("click", async () => {
+    b.disabled = true; st.innerHTML = '<span class="spin"></span> AI đang phân tích…';
+    try { await streamPost("{{ url_for('api_analysis') }}", { chuong: "{{ sel_ch or '' }}", de: "{{ sel_ex or '' }}" }, t => out.innerHTML = md(t)); st.textContent = "Đã lưu kết quả phân tích."; }
+    catch (e) { st.textContent = e.message; }
+    b.disabled = false;
+  });
+});
+</script>
+{% endblock %}

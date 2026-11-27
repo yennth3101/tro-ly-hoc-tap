@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block main %}
+{% set done = a.submitted_at is not none %}
+{{ head('s', 'Trắc nghiệm', a.title, ('Nộp lúc ' ~ (a.submitted_at|dt)) if done else (a.total ~ ' câu · chọn một phương án cho mỗi câu rồi bấm Nộp bài.')) }}
+{% if remaining is not none %}<div class="timer" id="timer" aria-live="off">--:--</div>{% endif %}
+{% if done %}
+<div class="panel">
+  <div class="row"><span class="score">{{ a.score }}/{{ a.total }}</span><span class="meta">Điểm {{ '%.1f'|format(10 * a.score / a.total) }}/10</span><span class="spacer"></span>
+    {% if me.id == a.student_id %}<a class="btn" href="{{ url_for('s_quiz') }}">Làm bài khác</a><a class="btn" href="{{ url_for('s_results') }}">Tiến trình học tập</a>{% endif %}</div>
+  {% if summary %}<h3>Nội dung cần học lại</h3>
+    <div class="list">{% for comp, s in summary %}<div class="item"><span class="chip bad">{{ s.n }} câu sai</span><div class="body"><b>{{ comp }}</b>{% if s.chapter %} <span class="meta small">{{ s.chapter }}</span>{% endif %}
+      <div class="small">{% for mid, title in s.mats.items() %}<a href="{{ url_for('s_read', mid=mid) }}">📖 {{ title }}</a>{{ ' · ' if not loop.last }}{% else %}<span class="meta">Hỏi trợ lý AI về nội dung này.</span>{% endfor %}</div></div></div>{% endfor %}</div>
+  {% elif a.score == a.total %}<p class="good"><b>Xuất sắc! Bạn trả lời đúng tất cả các câu.</b></p>{% endif %}
+  {% if not show %}<p class="meta">Giảng viên không cho xem đáp án của đề này.</p>{% endif %}
+</div>
+{% endif %}
+<form class="panel" method="post" id="quiz">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  {% for r, opts in answers %}
+  <div class="q">
+    <b>Câu {{ loop.index }}. {{ r.stem }}</b>
+    {% for o in opts %}{% set i = loop.index0 %}
+    <label class="opt {{ ('right' if i == r.answer else 'wrong' if i == r.chosen else '') if show else ('wrong' if done and i == r.chosen and not r.correct else '') }}"><input type="radio" name="q{{ r.id }}" value="{{ i }}" {{ 'checked' if r.chosen == i }} {{ 'disabled' if done }}>{{ LETTERS[i] }}. {{ o }}</label>
+    {% endfor %}
+    {% if done and not r.correct %}
+    <div class="notice"><b>{{ 'Chưa đúng.' if r.chosen is not none else 'Bỏ trống.' }}</b>
+      {% if show %}Đáp án: {{ LETTERS[r.answer] }}. {{ expl.get(r.id, '') }}{% endif %}
+      {% if show and r.chosen is not none and errs[r.id][r.chosen] %}<div class="small">Lỗi thường gặp khi chọn phương án này: <i>{{ errs[r.id][r.chosen] }}</i></div>{% endif %}
+      <div class="small">{% if r.component or r.topic %}<span class="chip">{{ r.component or r.topic }}</span> {% endif %}
+        {% for mid, title in per.get(r.id, []) %}Học lại: <a href="{{ url_for('s_read', mid=mid) }}">{{ title }}</a>{{ ' · ' if not loop.last }}{% endfor %}</div>
+      {% if show %}<div style="margin-top:8px" class="md" id="fb{{ r.id }}">{% if r.feedback %}{{ r.feedback|md }}{% else %}<button class="btn ai sm" type="button" data-fb="{{ r.id }}" {{ 'disabled' if not ai_ok }}>AI giải thích vì sao tôi sai</button>{% endif %}</div>{% endif %}
+    </div>
+    {% elif done and show and expl.get(r.id) %}<p class="meta small">Giải thích: {{ expl[r.id] }}</p>{% endif %}
+  </div>
+  {% endfor %}
+  {% if not done %}<div class="row"><span class="meta" id="count"></span><span class="spacer"></span><button class="btn pri">Nộp bài</button></div>{% endif %}
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const f = document.getElementById("quiz"), count = document.getElementById("count"), total = {{ a.total }};
+  const answered = () => new Set([...f.querySelectorAll("input[type=radio]:checked")].map(x => x.name)).size;
+  const upd = () => { if (count) count.textContent = `${answered()}/${total} câu đã chọn`; };
+  f.addEventListener("change", upd); upd();
+  let auto = false;
+  f.addEventListener("submit", e => {
+    const n = answered();
+    if (!auto && n < total && !f.dataset.ok) { e.preventDefault(); f.dataset.ok = 1; count.textContent = `Còn ${total - n} câu chưa chọn. Bấm Nộp bài lần nữa để nộp.`; }
+  });
+  {% if remaining is not none %}
+  const end = Date.now() + {{ remaining }} * 1000, tm = document.getElementById("timer");
+  const tick = () => {
+    const s = Math.max(0, Math.round((end - Date.now()) / 1000));
+    tm.textContent = `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+    tm.classList.toggle("low", s <= 60);
+    if (s <= 0) { auto = true; f.requestSubmit(); return; }
+    setTimeout(tick, 500);
+  };
+  tick();
+  {% endif %}
+  f.querySelectorAll("[data-fb]").forEach(b => b.addEventListener("click", async () => {
+    const box = document.getElementById("fb" + b.dataset.fb);
+    box.innerHTML = '<span class="spin"></span> AI đang phân tích…';
+    try { await streamPost("{{ url_for('api_feedback', ans_id=0) }}".replace("/0", "/" + b.dataset.fb), {}, t => box.innerHTML = md(t)); }
+    catch (e) { box.innerHTML = '<p class="bad">' + esc(e.message) + "</p>"; }
+  }));
+});
+</script>
+{% endblock %}

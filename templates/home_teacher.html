@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% block main %}
+{% from "_icons.html" import icon %}
+<section class="hero">
+  <div>
+    <p class="hello">Xin chào, {{ me.full_name }}</p>
+    <h2>{{ course.name }}</h2>
+    <p class="meta">{{ course.code }}{{ ' · ' ~ course.description if course.description }} · {{ s.students }} sinh viên</p>
+  </div>
+  <div class="hero-actions">
+    <a class="btn pri" href="{{ url_for('t_materials') }}">{{ icon('upload', 16) }} Tải tài liệu</a>
+    <a class="btn" href="{{ url_for('t_lecture_edit') }}">{{ icon('spark', 16) }} Soạn bài với AI</a>
+  </div>
+</section>
+
+{% if done_steps < steps|length %}
+<section class="card">
+  <div class="card-h"><h3>Bắt đầu học phần</h3><span class="meta">{{ done_steps }}/{{ steps|length }} bước</span></div>
+  <div class="progressbar"><div style="width:{{ (100 * done_steps / steps|length)|round|int }}%"></div></div>
+  <ol class="steps">
+    {% for label, ok, ep, cta in steps %}
+    <li class="{{ 'ok' if ok }}"><span class="dot">{{ '✓' if ok else loop.index }}</span><span class="st-label">{{ label }}</span>
+      {% if not ok %}{% if ep %}<a class="btn sm" href="{{ url_for(ep) }}">{{ cta }}</a>{% else %}<a class="btn sm" href="#invite">{{ cta }}</a>{% endif %}{% endif %}</li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+
+<section class="tiles">
+  <a class="tile" href="{{ url_for('t_results') }}">{{ icon('users') }}<b>{{ s.students }}</b><span>sinh viên</span></a>
+  <a class="tile" href="{{ url_for('t_materials') }}">{{ icon('folder') }}<b>{{ s.materials }}</b><span>tài liệu · {{ s.kb }} trong kho AI</span></a>
+  <a class="tile" href="{{ url_for('t_questions') }}">{{ icon('list') }}<b>{{ s.approved }}</b><span>câu hỏi đã duyệt</span></a>
+  <a class="tile" href="{{ url_for('t_results') }}">{{ icon('check') }}<b>{{ s.attempts }}</b><span>lượt làm bài</span></a>
+  <a class="tile" href="{{ url_for('t_results') }}">{{ icon('chart') }}<b>{{ '%.1f'|format(s.avg) if s.avg is not none else '—' }}</b><span>điểm trung bình</span></a>
+</section>
+
+<section class="donuts">
+  {% for title, unit, items, ep in charts %}
+  <div class="card"><div class="card-h"><h3>{{ title }}</h3><a class="small" href="{{ url_for(ep) }}">Chi tiết</a></div>{{ donut(items, unit) }}</div>
+  {% endfor %}
+</section>
+
+<div class="cols">
+  <section class="card">
+    <div class="card-h"><h3>Cần chú ý</h3></div>
+    {% set ns = namespace(any=false) %}
+    <ul class="todo">
+      {% if s.pending %}{% set ns.any = true %}<li>{{ icon('list') }}<span><b>{{ s.pending }} câu hỏi</b> đang chờ duyệt</span><a href="{{ url_for('t_questions', tt='pending') }}">Duyệt</a></li>{% endif %}
+      {% if s.unreviewed %}{% set ns.any = true %}<li>{{ icon('pen') }}<span><b>{{ s.unreviewed }} bài giảng</b> chưa rà soát nội dung AI</span><a href="{{ url_for('t_lectures') }}">Xem</a></li>{% endif %}
+      {% for x in struggling %}{% set ns.any = true %}<li>{{ icon('alert') }}<span><b>{{ x.name }}</b> điểm TB {{ '%.1f'|format(x.avg) }}</span><a href="{{ url_for('t_student', sid=x.id) }}">Chi tiết</a></li>{% endfor %}
+      {% if inactive %}{% set ns.any = true %}<li>{{ icon('clock') }}<span><b>{{ inactive|length }} sinh viên</b> chưa làm bài nào</span><a href="{{ url_for('t_results') }}">Xem</a></li>{% endif %}
+    </ul>
+    {% if not ns.any %}<p class="meta">Không có việc gì cần xử lý.</p>{% endif %}
+  </section>
+  <section class="card">
+    <div class="card-h"><h3>Bài làm gần đây</h3><a class="small" href="{{ url_for('t_results') }}">Tất cả</a></div>
+    {% if recent %}<ul class="feed">{% for r in recent %}
+      <li><span class="score-chip {{ 'bad' if 10 * r.score / r.total < 5 else 'good' if 10 * r.score / r.total >= 8 else '' }}">{{ '%.1f'|format(10 * r.score / r.total) }}</span>
+        <span><b>{{ r.full_name }}</b><small>{{ r.title }} · {{ r.submitted_at|dt }}</small></span></li>{% endfor %}</ul>
+    {% else %}<p class="meta">Chưa có bài làm nào.</p>{% endif %}
+  </section>
+</div>
+
+<section class="card" id="invite">
+  <div class="card-h"><h3>{{ icon('link') }} Link mời sinh viên</h3><span class="meta">Mã lớp <span class="code">{{ course.join_code }}</span></span></div>
+  <p class="meta small">Sinh viên mở link, đăng ký tài khoản là vào thẳng học phần.</p>
+  <div class="row"><input type="text" id="invite-link" readonly aria-label="Link mời" data-code="{{ course.join_code }}" class="mono" style="flex:1;min-width:0">
+    <button class="btn pri" type="button" id="invite-copy">Sao chép link</button></div>
+  <p class="warn-note small" id="invite-note" hidden></p>
+</section>
+
+<section class="quick">
+  <a href="{{ url_for('t_questions') }}">{{ icon('spark') }}<b>Tạo câu hỏi với AI</b><span>từ tài liệu của chương</span></a>
+  <a href="{{ url_for('t_exam_new') }}">{{ icon('check') }}<b>Tạo đề kiểm tra</b><span>theo ma trận mức độ</span></a>
+  <a href="{{ url_for('t_export') }}">{{ icon('file') }}<b>Xuất Word / PowerPoint</b><span>theo mẫu của khoa</span></a>
+  <a href="{{ url_for('t_analysis') }}">{{ icon('alert') }}<b>Phân tích lỗi</b><span>nội dung cần dạy lại</span></a>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const i = document.getElementById("invite-link"), b = document.getElementById("invite-copy"), note = document.getElementById("invite-note");
+  i.value = location.origin + "/dang-ky?ma=" + i.dataset.code;
+  if (/^(localhost|127\.|\[::1\])/.test(location.hostname)) {
+    note.hidden = false;
+    note.textContent = "Bạn đang mở bằng localhost nên link này chỉ dùng được trên máy này. Chạy chia-se-link.bat rồi mở ứng dụng bằng link https://… để có link gửi được cho sinh viên.";
+  }
+  b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(i.value); b.textContent = "Đã sao chép"; }
+    catch { i.select(); b.textContent = "Nhấn Ctrl+C"; }
+    setTimeout(() => b.textContent = "Sao chép link", 2500);
+  });
+});
+</script>
+{% endblock %}

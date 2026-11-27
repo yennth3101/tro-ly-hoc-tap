@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block main %}
+{{ head('t', 'Học liệu', 'Cấu trúc học phần', 'Tổ chức học phần ' ~ course.code ~ ' thành chương và bài học. Học liệu, bài giảng và câu hỏi được phân loại theo cấu trúc này.') }}
+<div class="tabs"><a href="{{ url_for('t_materials') }}">Học liệu</a><a class="on" href="{{ url_for('t_structure') }}">Cấu trúc chương / bài</a></div>
+<form class="panel" method="post"><h3>Thêm chương</h3>
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="add_chapter">
+  <div class="row"><div class="field"><label for="ch-title">Tên chương</label><input id="ch-title" name="title" type="text" placeholder="VD: Chương 2. Cấu trúc điều khiển" required></div><button class="btn pri">Thêm chương</button></div>
+</form>
+{% if tree %}<div class="tree">{% for ch, lessons in tree %}
+  <div class="chap">
+    <form class="row" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ ch.id }}">
+      <div class="field w140" style="flex:0 0 70px"><label for="cp{{ ch.id }}">Thứ tự</label><input id="cp{{ ch.id }}" name="position" type="number" value="{{ ch.position }}"></div>
+      <div class="field"><label for="ct{{ ch.id }}">Chương</label><input id="ct{{ ch.id }}" name="title" type="text" value="{{ ch.title }}"></div>
+      <span class="meta">{{ counts.get('c' ~ ch.id, 0) }} học liệu · {{ qcounts.get(ch.id, 0) }} câu hỏi</span>
+      <button class="btn sm" name="action" value="rename_chapter">Lưu</button>
+      <button class="btn sm danger" name="action" value="delete_chapter" formnovalidate onclick="return this.dataset.ok ? true : (this.dataset.ok = 1, this.textContent = 'Bấm lần nữa để xoá', false)">Xoá chương</button>
+    </form>
+    <div class="les">
+      {% for l in lessons %}
+      <form class="row" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="id" value="{{ l.id }}">
+        <div class="field" style="flex:0 0 70px"><label for="lp{{ l.id }}">Thứ tự</label><input id="lp{{ l.id }}" name="position" type="number" value="{{ l.position }}"></div>
+        <div class="field"><label for="lt{{ l.id }}">Bài học</label><input id="lt{{ l.id }}" name="title" type="text" value="{{ l.title }}"></div>
+        <span class="meta">{{ counts.get('l' ~ l.id, 0) }} học liệu</span>
+        <button class="btn sm" name="action" value="rename_lesson">Lưu</button>
+        <button class="btn sm danger" name="action" value="delete_lesson" onclick="return this.dataset.ok ? true : (this.dataset.ok = 1, this.textContent = 'Bấm lần nữa để xoá', false)">Xoá</button>
+      </form>
+      {% endfor %}
+      <form class="row" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="add_lesson"><input type="hidden" name="chapter_id" value="{{ ch.id }}">
+        <div class="field"><label for="nl{{ ch.id }}">Thêm bài học vào chương này</label><input id="nl{{ ch.id }}" name="title" type="text" placeholder="VD: Bài 2.1. Câu lệnh if" required></div><button class="btn sm">Thêm bài</button>
+      </form>
+    </div>
+  </div>
+{% endfor %}</div>
+{% else %}<div class="empty">Chưa có chương nào. Thêm chương đầu tiên ở khung phía trên.</div>{% endif %}
+{% endblock %}

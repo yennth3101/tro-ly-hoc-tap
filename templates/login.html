@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block auth %}
+<div class="head" style="align-items:center;text-align:center">
+  <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" style="color:var(--accent)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 10 12 5 2 10l10 5 10-5Z"/><path d="M6 12v5c3 2 9 2 12 0v-5"/><path d="M22 10v5"/></svg>
+  <h2>Hệ thống Trợ lý Học tập</h2><p class="sub">Đăng nhập để vào học phần của bạn</p>
+</div>
+<form class="panel" method="post">
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <div class="field"><label for="username">Tên đăng nhập</label><input id="username" name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required autofocus></div>
+  <div class="field"><label for="password">Mật khẩu</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
+  <label class="check small"><input type="checkbox" onclick="document.getElementById('password').type = this.checked ? 'text' : 'password'"> Hiện mật khẩu</label>
+  <button class="btn pri" type="submit" style="justify-content:center">Đăng nhập</button>
+</form>
+<p class="meta" style="text-align:center">Sinh viên chưa có tài khoản? <a href="{{ url_for('register') }}">Đăng ký bằng mã lớp</a></p>
+<p class="meta small" style="text-align:center">Quên mật khẩu? Nhờ giảng viên đặt lại trong trang Kết quả học tập.</p>
+{% endblock %}

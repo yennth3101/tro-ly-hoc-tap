@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block main %}
+{{ head('t', 'Bài giảng', 'Mẫu bài giảng', 'Tải lên mẫu Word (.docx) hoặc PowerPoint (.pptx) của khoa/trường. Đặt các ô {{ten_o}} vào mẫu ở chỗ muốn hệ thống điền nội dung.') }}
+<div class="tabs"><a href="{{ url_for('t_export') }}">Xuất bài giảng</a><a class="on" href="{{ url_for('t_templates') }}">Mẫu của tôi ({{ rows|length }})</a></div>
+<div class="grid2">
+  <form class="panel" method="post" enctype="multipart/form-data">
+    <h3>Tải mẫu lên</h3><input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="field"><label for="file">Tệp mẫu (.docx hoặc .pptx)</label><input id="file" name="file" type="file" accept=".docx,.pptx" required></div>
+    <div class="field"><label for="name">Tên mẫu</label><input id="name" name="name" type="text" placeholder="VD: Giáo án Khoa CNTT 2026"></div>
+    <div class="field"><label for="instructions">Yêu cầu cấu trúc cho AI (tuỳ chọn)</label><textarea id="instructions" name="instructions" rows="3" style="min-height:70px" placeholder="VD: mỗi slide tối đa 4 ý; phần phương pháp dạy học nêu rõ hình thức tổ chức nhóm"></textarea></div>
+    <div><button class="btn pri">Tải mẫu lên</button></div>
+  </form>
+  <div class="panel">
+    <h3>Cách đặt ô trong mẫu</h3>
+    <p class="small">Gõ tên ô trong cặp ngoặc nhọn đôi vào đúng chỗ trong mẫu. Ô chiếm cả một đoạn (như <code>{{ '{{noi_dung}}' }}</code>) sẽ được thay bằng nhiều đoạn có tiêu đề, gạch đầu dòng theo kiểu chữ của mẫu.</p>
+    <div class="tbl-wrap"><table class="t small"><tbody>
+      {% for k, v in fields.items() %}<tr><td><code>{{ '{{' ~ k ~ '}}' }}</code></td><td>{{ v }}</td></tr>{% endfor %}
+      <tr><td><code>{{ '{{slide_tieu_de}}' }}</code>, <code>{{ '{{slide_noi_dung}}' }}</code></td><td>PowerPoint: đặt trên một slide mẫu; AI tạo nhiều slide nội dung theo đúng bố cục slide đó</td></tr>
+      <tr><td><code>{{ '{{ten_bat_ky}}' }}</code></td><td>Ô khác (VD <code>{{ '{{phuong_phap_day_hoc}}' }}</code>): AI tự viết nội dung theo tên ô</td></tr>
+    </tbody></table></div>
+    <div class="row"><a class="btn sm" href="{{ url_for('t_template_sample', kind='docx') }}">Tải mẫu Word ví dụ</a><a class="btn sm" href="{{ url_for('t_template_sample', kind='pptx') }}">Tải mẫu PowerPoint ví dụ</a></div>
+  </div>
+</div>
+<div class="panel"><h3>Mẫu của tôi</h3>
+  {% if rows %}<div class="list">{% for t in rows %}
+    <div class="item"><span class="chip {{ 't' if t.kind == 'docx' else 's' }}">{{ 'Word' if t.kind == 'docx' else 'PowerPoint' }}</span>
+      <div class="body"><b>{{ t.name }}</b><div class="meta small">Ô: {% for k in jload(t.placeholders) %}<code>{{ k }}</code>{{ ', ' if not loop.last }}{% else %}không có ô nào (nội dung sẽ thêm vào cuối){% endfor %}</div>
+        {% if t.instructions %}<div class="meta small">Yêu cầu: {{ t.instructions }}</div>{% endif %}</div>
+      <form class="inline" method="post" data-confirm="Bấm lần nữa để xoá"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ t.id }}"><button class="btn sm danger">Xoá</button></form>
+    </div>{% endfor %}</div>
+  {% else %}<div class="empty">Chưa tải mẫu nào. Hệ thống có sẵn một mẫu giáo án Word và một mẫu trình chiếu PowerPoint.</div>{% endif %}
+</div>
+{% endblock %}

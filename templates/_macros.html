@@ -1,0 +1,32 @@
+{% macro placement_select(name, chapter_id=None, lesson_id=None, empty='(chưa phân loại)', id=None) %}
+<select name="{{ name }}" id="{{ id or name }}">
+  {% if empty %}<option value=":">{{ empty }}</option>{% endif %}
+  {% for ch, lessons in structure() %}
+    <option value="{{ ch.id }}:" {{ 'selected' if chapter_id == ch.id and not lesson_id }}>{{ ch.title }}</option>
+    {% for l in lessons %}<option value="{{ ch.id }}:{{ l.id }}" {{ 'selected' if lesson_id == l.id }}>&nbsp;&nbsp;&nbsp;› {{ l.title }}</option>{% endfor %}
+  {% endfor %}
+</select>
+{% endmacro %}
+
+{# items: list of {name, total, wrong, rate, correct_rate}; good=True shows correct rate in green #}
+{% macro rate_bars(items, good=False, limit=None) %}
+{% if items %}<div class="bars">{% for t in items[:limit] %}
+  <div class="bar"><span class="lab" title="{{ t.name }}">{{ t.name }}</span>
+    <div class="track"><div class="fill {{ 'okfill' if good }}" style="width:{{ ((t.correct_rate if good else t.rate) * 100)|round|int }}%"></div></div>
+    <span class="v">{% if good %}{{ (t.correct_rate * 100)|round|int }}% đúng · {{ t.total }} câu{% else %}{{ t.wrong }}/{{ t.total }} sai{% endif %}</span></div>
+{% endfor %}</div>{% else %}<div class="empty">Chưa có dữ liệu bài làm.</div>{% endif %}
+{% endmacro %}
+
+{# Dropdown with checkboxes to pick several items. items: list of (value, label, note) #}
+{% macro multi_pick(name, items, placeholder, id, empty_text='Chưa có mục nào.', selected=()) %}
+<details class="msel" id="{{ id }}" data-placeholder="{{ placeholder }}">
+  <summary><span class="msel-text">{{ placeholder }}</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+  <div class="msel-pop">
+    {% if items|length > 6 %}<input type="search" class="msel-q" placeholder="Tìm…" aria-label="Tìm trong danh sách">{% endif %}
+    <div class="msel-list">
+      {% for v, label, note in items %}<label class="check"><input type="checkbox" name="{{ name }}" value="{{ v }}" data-label="{{ label }}" {{ 'checked' if v in selected }}><span>{{ label }}{% if note %} <small class="meta">{{ note }}</small>{% endif %}</span></label>
+      {% else %}<p class="meta small">{{ empty_text }}</p>{% endfor %}
+    </div>
+  </div>
+</details>
+{% endmacro %}

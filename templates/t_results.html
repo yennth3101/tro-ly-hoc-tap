@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% from "_macros.html" import rate_bars %}
+{% block main %}
+{{ head('t', 'Theo dõi', 'Theo dõi kết quả học tập', 'Điểm từng sinh viên, số lần làm bài, tiến bộ qua các bài kiểm tra, tỉ lệ hoàn thành bài học và kết quả theo chương, chủ đề.') }}
+<div class="panel">
+  <div class="row"><h3 class="spacer">Sinh viên ({{ students|length }})</h3><a class="btn sm" href="{{ url_for('t_results_csv') }}">Tải bảng kết quả (.csv)</a></div>
+  {% if students %}<div class="tbl-wrap"><table class="t"><thead><tr><th>Mã SV</th><th>Họ tên</th><th>Số lần làm bài</th><th>Bài kiểm tra</th><th>Điểm TB</th><th>Tiến bộ</th><th>Hoàn thành bài học</th><th>Lần gần nhất</th><th></th></tr></thead><tbody>
+  {% for s in students %}<tr>
+    <td>{{ s.code or '' }}</td><td>{{ s.name }}</td><td>{{ s.n }}</td><td>{{ s.n_exam }}</td>
+    <td>{% if s.avg is not none %}<b class="{{ 'bad' if s.avg < 5 else 'warn' if s.avg < 7 else 'good' }}">{{ '%.1f'|format(s.avg) }}</b>{% else %}<span class="meta">chưa làm</span>{% endif %}</td>
+    <td>{% if s.trend is not none %}<span class="{{ 'good' if s.trend > 0.2 else 'bad' if s.trend < -0.2 else 'meta' }}">{{ '▲' if s.trend > 0.2 else '▼' if s.trend < -0.2 else '■' }} {{ '%+.1f'|format(s.trend) }}</span>{% else %}<span class="meta">—</span>{% endif %}</td>
+    <td style="min-width:140px">{% if s.total_mat %}<div class="progressbar" title="{{ s.done }}/{{ s.total_mat }}"><div style="width:{{ (100 * s.completion)|round|int }}%"></div></div><span class="meta small">{{ s.done }}/{{ s.total_mat }} ({{ s.completion|pct }})</span>{% else %}—{% endif %}</td>
+    <td>{{ s.last|dt }}</td><td><a href="{{ url_for('t_student', sid=s.id) }}">Chi tiết</a></td></tr>{% endfor %}
+  </tbody></table></div>
+  <p class="meta small">Tiến bộ = điểm TB 3 lần gần nhất trừ điểm TB 3 lần đầu. Sinh viên có điểm thấp hiển thị trước.</p>
+  {% else %}<div class="empty">Chưa có sinh viên. Gửi mã lớp <span class="code">{{ course.join_code }}</span> để sinh viên đăng ký.</div>{% endif %}
+</div>
+<div class="panel"><h3>Kết quả theo bài kiểm tra</h3>
+  {% if exams %}<div class="tbl-wrap"><table class="t"><thead><tr><th>Đề</th><th>Đã làm</th><th>Điểm TB</th><th>Thấp – cao</th><th></th></tr></thead><tbody>
+  {% for e in exams %}<tr><td>{{ e.title }}</td><td>{{ e.takers }}/{{ e.n_students }} SV · {{ e.n }} lượt</td><td>{{ '%.1f'|format(e.avg) if e.avg is not none else '—' }}</td><td>{{ ('%.1f – %.1f'|format(e.lo, e.hi)) if e.lo is not none else '—' }}</td><td><a href="{{ url_for('t_exam', eid=e.id) }}">Chi tiết</a></td></tr>{% endfor %}
+  </tbody></table></div>{% else %}<div class="empty">Chưa có đề kiểm tra.</div>{% endif %}
+</div>
+<form class="row" method="get"><div class="field" style="max-width:320px"><label for="ch">Xem kết quả trong chương</label><select id="ch" name="chuong" onchange="this.form.submit()"><option value="">Toàn học phần</option>{% for ch, _ in structure() %}<option value="{{ ch.id }}" {{ 'selected' if sel_ch == ch.id }}>{{ ch.title }}</option>{% endfor %}</select></div></form>
+<div class="grid2">
+  <div class="panel"><h3>Tỉ lệ đúng theo chương</h3>{{ rate_bars(bd.chapters|sort(attribute='correct_rate'), good=True) }}</div>
+  <div class="panel"><h3>Tỉ lệ đúng theo chủ đề</h3>{{ rate_bars(bd.topics|sort(attribute='correct_rate'), good=True, limit=15) }}</div>
+  <div class="panel"><h3>Tỉ lệ đúng theo mức độ nhận thức</h3>{{ rate_bars(bd.levels, good=True) }}</div>
+</div>
+{% endblock %}

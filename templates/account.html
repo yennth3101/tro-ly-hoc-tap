@@ -1,6 +1,15 @@
 {% extends "base.html" %}
 {% block main %}
 {{ head('a', 'Tài khoản', me.full_name, 'Tên đăng nhập: ' ~ me.username ~ ((' · Mã SV: ' ~ me.student_code) if me.student_code else '')) }}
+{% if me.role == 'student' %}
+<form class="panel" method="post" style="max-width:480px" id="profile">
+  <h3>Thông tin cá nhân</h3><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="profile">
+  <div class="field"><label for="pf_name">Họ và tên</label><input id="pf_name" name="full_name" value="{{ me.full_name }}" maxlength="80" required></div>
+  <div class="field"><label for="pf_class">Lớp</label><input id="pf_class" name="class_name" value="{{ me.class_name }}" maxlength="60" required {{ 'autofocus' if not me.class_name }}></div>
+  <div class="field"><label>Mã sinh viên</label><input value="{{ me.student_code or '—' }}" disabled><span class="meta small">Cần sửa mã sinh viên thì nhờ giảng viên.</span></div>
+  <div><button class="btn pri">Lưu thông tin</button></div>
+</form>
+{% endif %}
 <form class="panel" method="post" style="max-width:480px">
   <h3>Đổi mật khẩu</h3><input type="hidden" name="csrf" value="{{ csrf }}">
   <div class="field"><label for="old">Mật khẩu hiện tại</label><input id="old" name="old" type="password" autocomplete="current-password" required></div>

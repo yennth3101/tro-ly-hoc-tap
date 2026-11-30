@@ -1,0 +1,78 @@
+{% from "_icons.html" import icon %}
+{% set w = (st.full_name or '?').split() %}
+{% set avg = (series|map(attribute=1)|sum / series|length) if series else none %}
+{% macro bar(rate) %}{% set p = (100 * rate)|round|int %}<div class="pbar"><i class="{{ 'dg' if p >= 65 else 'da' if p >= 50 else 'dr' }}" style="width:{{ p }}%"></i></div><b>{{ p }}%</b>{% endmacro %}
+<div class="modal-head stu-head">
+  <div class="row" style="gap:14px;flex-wrap:nowrap;min-width:0">
+    <span class="avatar lg av{{ st.id % 6 }}">{{ ((w[-2][0] if w|length > 1 else '') ~ w[-1][0])|upper }}</span>
+    <div style="min-width:0"><h2 style="font-size:20px">{{ st.full_name }}</h2>
+      <div class="subtle" style="font-size:13.5px">{{ st.student_code or st.username }}{{ (' · Lớp ' ~ st.class_name) if st.class_name }} · vào học phần {{ joined|dt }} · hoạt động gần nhất {{ last|dt }}</div></div>
+  </div>
+  <button class="btn btn-ghost btn-icon sm" type="button" data-close aria-label="Đóng">{{ icon('x', 20) }}</button>
+</div>
+<div class="modal-body stack" style="gap:22px">
+  <div class="grid g-3" style="gap:12px">
+    <div class="box-soft"><div class="stat-label">Điểm TB</div><div class="stat-value {{ 'txt-good' if avg is not none and avg >= 8 else 'txt-bad' if avg is not none and avg < 5 else '' }}">{{ ('%.1f'|format(avg)).replace('.', ',') if avg is not none else '—' }}</div></div>
+    <div class="box-soft"><div class="stat-label">Số lần làm bài</div><div class="stat-value">{{ attempts|length }}</div></div>
+    <div class="box-soft"><div class="stat-label">Hoàn thành bài học</div><div class="stat-value">{{ completion[0] }}/{{ completion[1] }}</div></div>
+  </div>
+
+  <form class="row cls-edit" method="post" action="{{ url_for('t_student_class') }}" style="gap:8px;flex-wrap:nowrap">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="sid" value="{{ st.id }}"><input type="hidden" name="back" value="">
+    <label for="cls{{ st.id }}" style="font-weight:600;white-space:nowrap">Lớp</label>
+    <input id="cls{{ st.id }}" name="class_name" value="{{ st.class_name }}" maxlength="60" placeholder="Chưa có — nhập tên lớp" style="flex:1"><button class="btn sm">Lưu</button>
+  </form>
+  <div id="pwBox" class="box-soft" hidden>
+    <form method="post" action="{{ url_for('t_student_password', sid=st.id) }}" class="stack" style="gap:10px">
+      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="">
+      <div class="field"><label for="npw">Mật khẩu mới cho {{ st.full_name }} (ít nhất 6 ký tự)</label>
+        <div class="row" style="gap:8px;flex-wrap:nowrap"><input id="npw" name="new_password" type="text" autocomplete="off" required minlength="6" style="flex:1"><button class="btn" type="button" data-rand>Ngẫu nhiên</button><button class="btn pri">Đặt lại</button></div>
+        <span class="help">Báo mật khẩu mới cho sinh viên (tên đăng nhập: {{ st.username }}); sinh viên nên tự đổi lại sau khi đăng nhập.</span></div>
+    </form>
+  </div>
+
+  <section><h3 class="sec-h">{{ icon('trend', 18) }} Tiến bộ qua các lần làm bài</h3>
+    <div class="chart-box">
+    {% if series %}{% set n = series|length %}
+      <svg class="lc" viewBox="0 0 600 240" role="img" aria-label="Điểm qua các lần làm bài">
+        {% for t in [0, 2.5, 5, 7.5, 10] %}{% set y = 20 + 180 * (1 - t / 10) %}<line x1="44" x2="586" y1="{{ y }}" y2="{{ y }}" class="grid"/><text x="34" y="{{ y + 4 }}" text-anchor="end" class="axis">{{ t|string|replace('.0', '') }}</text>{% endfor %}
+        {% set ns = namespace(pts=[]) %}
+        {% for lbl, v in series %}{% set x = 56 + (520 * (loop.index0 / (n - 1)) if n > 1 else 260) %}{% set ns.pts = ns.pts + [(x, 20 + 180 * (1 - v / 10), lbl, v)] %}{% endfor %}
+        <polygon class="area" points="{{ ns.pts[0][0] }},200 {% for p in ns.pts %}{{ p[0] }},{{ p[1] }} {% endfor %}{{ ns.pts[-1][0] }},200"/>
+        <polyline class="line" points="{% for p in ns.pts %}{{ p[0] }},{{ p[1] }} {% endfor %}"/>
+        {% for p in ns.pts %}<circle cx="{{ p[0] }}" cy="{{ p[1] }}" r="6" class="dot"><title>{{ p[2] }}: {{ '%.1f'|format(p[3]) }}</title></circle>
+          {% if n <= 12 or loop.index0 % ((n // 10) + 1) == 0 %}<text x="{{ p[0] }}" y="226" text-anchor="middle" class="axis">L{{ loop.index }}</text>{% endif %}{% endfor %}
+      </svg>
+    {% else %}<div class="empty">Chưa làm bài nào.</div>{% endif %}
+    </div>
+  </section>
+
+  <section><h3 class="sec-h">{{ icon('layers', 18) }} Kết quả theo chương</h3>
+    {% if bd.chapters %}<div class="rbars">{% for r in bd.chapters|sort(attribute='name') %}<div class="rb"><span title="{{ r.name }}">{{ r.name }}</span>{{ bar(r.correct_rate) }}</div>{% endfor %}</div>
+    {% else %}<div class="empty">Chưa có dữ liệu.</div>{% endif %}</section>
+
+  <section><h3 class="sec-h">{{ icon('target', 18) }} Kết quả theo chủ đề</h3>
+    {% set tps = bd.topics|rejectattr('name', 'equalto', 'Chưa phân loại')|list %}
+    {% if tps %}<div class="rbars">{% for r in tps|sort(attribute='correct_rate')|batch(8)|first %}<div class="rb"><span title="{{ r.name }}">{{ r.name }}</span>{{ bar(r.correct_rate) }}</div>{% endfor %}</div>
+    {% else %}<div class="empty">Chưa có dữ liệu.</div>{% endif %}</section>
+
+  <section><h3 class="sec-h">{{ icon('alert', 18) }} Lỗi thường mắc</h3>
+    {% if errors %}<div class="list-box">{% for e in errors %}<div class="li"><span class="badge {{ 'red' if loop.index == 1 else 'amber' }}">{{ e.n }} lần</span><div><b>{{ e.error }}</b><div class="subtle">{{ e.component }}</div></div></div>{% endfor %}</div>
+    {% else %}<div class="empty">Chưa có lỗi nào được ghi nhận.</div>{% endif %}</section>
+
+  <section><h3 class="sec-h">{{ icon('book', 18) }} Bài học</h3>
+    {% if lessons %}<div class="list-box">{% for l in lessons %}{% set ok = l.done >= l.total %}<div class="li"><span class="{{ 'txt-good' if ok else 'subtle' }}">{{ icon('check-circle' if ok else 'clock', 18) }}</span><div style="flex:1">{{ l.lesson }}<div class="subtle">{{ l.chapter }}</div></div>
+      <span class="badge {{ 'green' if ok else '' }}">{{ 'Đã học xong' if ok else ('Đang học ' ~ l.done ~ '/' ~ l.total if l.done else 'Chưa học') }}</span></div>{% endfor %}</div>
+    {% else %}<div class="empty">Chưa có bài học nào có tài liệu.</div>{% endif %}</section>
+
+  <section><h3 class="sec-h">{{ icon('bot', 18) }} Câu hỏi đã gửi Trợ lý AI <span class="badge">{{ n_chats }}</span></h3>
+    {% if chats %}<div class="stack" style="gap:10px">{% for c in chats %}<div class="box-soft chat-q"><div><span class="badge ai">{{ modes.get(c.mode, c.mode) }}</span> <span class="subtle">· {{ c.created_at|dt }}</span></div><div class="mt-8">{{ c.content|truncate(300) }}</div></div>{% endfor %}</div>
+    {% else %}<div class="empty">Chưa hỏi AI lần nào.</div>{% endif %}</section>
+
+  {% if attempts %}<section><h3 class="sec-h">{{ icon('clipboard', 18) }} Các lần làm bài</h3>
+    <div class="list-box">{% for a in attempts %}<a class="li" href="{{ url_for('s_attempt', aid=a.id) }}"><div style="flex:1"><b>{{ a.title }}</b><div class="subtle">{{ a.submitted_at|dt }} · đúng {{ a.score }}/{{ a.total }}</div></div><b>{{ ('%.1f'|format(10 * a.score / a.total)).replace('.', ',') }}</b>{{ icon('chevright', 16) }}</a>{% endfor %}</div></section>{% endif %}
+</div>
+<div class="modal-foot">
+  <button class="btn" type="button" data-pw>{{ icon('key', 16) }} Đặt lại mật khẩu</button>
+  <button class="btn pri" type="button" data-close>Đóng</button>
+</div>

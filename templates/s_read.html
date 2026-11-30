@@ -2,7 +2,7 @@
 {% block main %}
 {{ head('s', (chap.title if chap else 'Tài liệu') ~ (' › ' ~ les.title if les else ''), m.title) }}
 <div class="row">
-  <a class="btn sm" href="{{ url_for('s_library', chuong=m.chapter_id) }}">← Danh sách tài liệu</a>
+  <a class="btn sm" href="{{ url_for('s_library', tab='tai-lieu') }}#m{{ m.id }}">← Danh sách tài liệu</a>
   {% if m.file_path %}<a class="btn sm" href="{{ url_for('material_file', mid=m.id) }}">Tải tệp gốc ({{ m.kind|upper }})</a>{% endif %}
   {% for l in lectures %}<a class="btn sm" href="{{ url_for('s_lecture', lid=l.id) }}">Bài giảng: {{ l.title }}</a>{% endfor %}
   <span class="spacer"></span>
@@ -10,7 +10,16 @@
     <button class="btn {{ '' if done else 'pri' }}">{{ '✓ Đã học xong (bỏ đánh dấu)' if done else 'Đánh dấu đã học xong' }}</button></form>
 </div>
 <div class="grid2" style="grid-template-columns:minmax(0,3fr) minmax(0,1fr);align-items:start">
-  <article class="panel"><div class="md reader">{{ m.content|md if m.content.strip() else '' }}</div>{% if not m.content.strip() %}<div class="empty">Tài liệu này không có nội dung dạng chữ. Hãy tải tệp gốc để xem.</div>{% endif %}</article>
+  <article class="panel"><div class="md reader">{{ m.content|md if m.content.strip() else '' }}</div>{% if not m.content.strip() %}<div class="empty">Tài liệu này không có nội dung dạng chữ. Hãy tải tệp gốc để xem.</div>{% endif %}
+    <div class="finish-box {{ 'ok' if done }}">
+      {% if done %}<div><b>✓ Bạn đã hoàn thành tài liệu này.</b><div class="meta small">Tiến độ đã được ghi nhận.</div></div>
+        <div class="row" style="gap:8px">
+          <form class="inline" method="post" action="{{ url_for('s_read_done', mid=m.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">Bỏ đánh dấu</button></form>
+          {% if nxt %}<a class="btn pri" href="{{ url_for('s_read', mid=nxt.id) }}">Tài liệu tiếp theo →</a>{% else %}<a class="btn pri" href="{{ url_for('s_library') }}">Về danh sách tài liệu</a>{% endif %}</div>
+      {% else %}<div><b>Đọc xong tài liệu này?</b><div class="meta small">Bấm Hoàn thành để đánh dấu đã đọc xong{{ ' và chuyển sang tài liệu tiếp theo' if nxt }}.</div></div>
+        <form class="inline" method="post" action="{{ url_for('s_read_done', mid=m.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="then" value="next">
+          <button class="btn pri">✓ Hoàn thành – đã đọc xong</button></form>{% endif %}
+    </div></article>
   <aside class="panel" style="position:sticky;top:80px">
     <h3>Học với trợ lý AI</h3>
     {% set pv = (m.chapter_id or '') ~ ':' ~ (m.lesson_id or '') %}

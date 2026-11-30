@@ -201,6 +201,14 @@ CREATE TABLE IF NOT EXISTS progress (
     PRIMARY KEY (student_id, material_id)
 );
 
+CREATE TABLE IF NOT EXISTS lecture_progress (
+    student_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    lecture_id INTEGER NOT NULL REFERENCES lectures(id) ON DELETE CASCADE,
+    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    completed_at REAL NOT NULL,
+    PRIMARY KEY (student_id, lecture_id)
+);
+
 CREATE TABLE IF NOT EXISTS chat_messages (
     id INTEGER PRIMARY KEY,
     course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
@@ -263,6 +271,19 @@ def init_db(path):
     cols = {r[1] for r in con.execute("PRAGMA table_info(templates)")}
     if "is_default" not in cols:  # 1 = the teacher's lesson-plan / slide sample used when drafting with AI
         con.execute("ALTER TABLE templates ADD COLUMN is_default INTEGER NOT NULL DEFAULT 0")
+    cols = {r[1] for r in con.execute("PRAGMA table_info(exams)")}
+    if "shuffle_q" not in cols:  # 1 = shuffle question order / answer order per student
+        con.execute("ALTER TABLE exams ADD COLUMN shuffle_q INTEGER NOT NULL DEFAULT 1")
+        con.execute("ALTER TABLE exams ADD COLUMN shuffle_opts INTEGER NOT NULL DEFAULT 1")
+    cols = {r[1] for r in con.execute("PRAGMA table_info(lectures)")}
+    if "reviewed_sections" not in cols:  # JSON list of section keys the teacher has reviewed
+        con.execute("ALTER TABLE lectures ADD COLUMN reviewed_sections TEXT NOT NULL DEFAULT '[]'")
+        con.execute("""UPDATE lectures SET reviewed_sections = '["objectives","summary","content","examples","review"]' WHERE reviewed = 1""")
+    cols = {r[1] for r in con.execute("PRAGMA table_info(users)")}
+    if "gender" not in cols:  # 'nam' | 'nu' | '' (used to greet teachers as thầy / cô)
+        con.execute("ALTER TABLE users ADD COLUMN gender TEXT NOT NULL DEFAULT ''")
+    if "class_name" not in cols:  # administrative class of a student, e.g. "K47A Kế toán"
+        con.execute("ALTER TABLE users ADD COLUMN class_name TEXT NOT NULL DEFAULT ''")
     cols = {r[1] for r in con.execute("PRAGMA table_info(courses)")}
     if "school_year" not in cols:
         con.execute("ALTER TABLE courses ADD COLUMN school_year TEXT NOT NULL DEFAULT ''")

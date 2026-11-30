@@ -37,8 +37,10 @@ def chapter_names(course_id):
     return {r["id"]: r["title"] for r in get_db().execute("SELECT id, title FROM chapters WHERE course_id = ?", (course_id,))}
 
 
-def breakdown(course_id, student_id=None, chapter_id=None, exam_id=None):
+def breakdown(course_id, student_id=None, chapter_id=None, exam_id=None, skill=None):
     rows = _answers(course_id, student_id, chapter_id, exam_id)
+    if skill:
+        rows = [r for r in rows if (r["skill_type"] or "Kiến thức") == skill]
     names = chapter_names(course_id)
     return dict(
         rows=rows,
@@ -80,7 +82,7 @@ def hard_questions(rows, limit=15):
     acc = {}
     for r in rows:
         key = (r["question_id"], r["stem"])
-        a = acc.setdefault(key, {"stem": r["stem"], "topic": r["topic"], "component": r["component"], "level": r["level"], "n": 0, "wrong": 0,
+        a = acc.setdefault(key, {"qid": r["question_id"], "chapter_id": r["chapter_id"], "stem": r["stem"], "topic": r["topic"], "component": r["component"], "level": r["level"], "n": 0, "wrong": 0,
                                  "picks": defaultdict(int), "opts": None, "errors": None, "answer_text": None})
         opts = json.loads(r["options"])
         errs = json.loads(r["errors"] or "[]")
@@ -92,7 +94,7 @@ def hard_questions(rows, limit=15):
                 a["picks"][("Bỏ trống", "")] += 1
             else:
                 a["picks"][(opts[r["chosen"]], errs[r["chosen"]] if r["chosen"] < len(errs) else "")] += 1
-    out = [dict(stem=v["stem"], topic=v["topic"], component=v["component"], level=v["level"], n=v["n"], wrong=v["wrong"],
+    out = [dict(qid=v["qid"], chapter_id=v["chapter_id"], stem=v["stem"], topic=v["topic"], component=v["component"], level=v["level"], n=v["n"], wrong=v["wrong"],
                 rate=v["wrong"] / v["n"], right=v["answer_text"],
                 picks=sorted(((t, e, k) for (t, e), k in v["picks"].items()), key=lambda x: -x[2]))
            for v in acc.values() if v["wrong"]]
@@ -135,7 +137,7 @@ def trend(series):
 
 def student_overview(course_id):
     db = get_db()
-    students = db.execute("""SELECT u.id, u.full_name, u.student_code, u.username FROM enrollments e JOIN users u ON u.id = e.student_id
+    students = db.execute("""SELECT u.id, u.full_name, u.student_code, u.username, u.class_name FROM enrollments e JOIN users u ON u.id = e.student_id
                              WHERE e.course_id = ? ORDER BY u.full_name""", (course_id,)).fetchall()
     total_mat = db.execute("SELECT COUNT(*) FROM materials WHERE course_id = ? AND published = 1", (course_id,)).fetchone()[0]
     out = []
@@ -146,7 +148,7 @@ def student_overview(course_id):
         done = db.execute("""SELECT COUNT(*) FROM progress p JOIN materials m ON m.id = p.material_id
                              WHERE p.course_id = ? AND p.student_id = ? AND m.published = 1""", (course_id, s["id"])).fetchone()[0]
         series = progress_series(course_id, s["id"])
-        out.append(dict(id=s["id"], name=s["full_name"], code=s["student_code"], username=s["username"], n=att["n"], n_exam=att["n_exam"] or 0,
+        out.append(dict(id=s["id"], name=s["full_name"], code=s["student_code"], username=s["username"], class_name=s["class_name"] or "", n=att["n"], n_exam=att["n_exam"] or 0,
                         avg=att["avg"], last=att["last"], done=done, total_mat=total_mat,
                         completion=(done / total_mat) if total_mat else None, series=series, trend=trend(series)))
     return sorted(out, key=lambda s: (s["avg"] is None, s["avg"] or 0))

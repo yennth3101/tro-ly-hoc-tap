@@ -1,29 +1,178 @@
 {% extends "base.html" %}
-{% from "_macros.html" import rate_bars %}
+{% from "_icons.html" import icon %}
+{% macro sc(v) %}{% if v is none %}<span class="subtle">–</span>{% else %}<span class="score {{ 'bad' if v < 5 else 'mid' if v < 7 else 'good' if v >= 8 else '' }}">{{ ('%.1f'|format(v)).replace('.', ',') }}</span>{% endif %}{% endmacro %}
+{% macro av_ini(name) %}{% set w = (name or '?').split() %}{{ ((w[-2][0] if w|length > 1 else '') ~ w[-1][0])|upper }}{% endmacro %}
 {% block main %}
-{{ head('t', 'Theo dõi', 'Theo dõi kết quả học tập', 'Điểm từng sinh viên, số lần làm bài, tiến bộ qua các bài kiểm tra, tỉ lệ hoàn thành bài học và kết quả theo chương, chủ đề.') }}
-<div class="panel">
-  <div class="row"><h3 class="spacer">Sinh viên ({{ students|length }})</h3><a class="btn sm" href="{{ url_for('t_results_csv') }}">Tải bảng kết quả (.csv)</a></div>
-  {% if students %}<div class="tbl-wrap"><table class="t"><thead><tr><th>Mã SV</th><th>Họ tên</th><th>Số lần làm bài</th><th>Bài kiểm tra</th><th>Điểm TB</th><th>Tiến bộ</th><th>Hoàn thành bài học</th><th>Lần gần nhất</th><th></th></tr></thead><tbody>
-  {% for s in students %}<tr>
-    <td>{{ s.code or '' }}</td><td>{{ s.name }}</td><td>{{ s.n }}</td><td>{{ s.n_exam }}</td>
-    <td>{% if s.avg is not none %}<b class="{{ 'bad' if s.avg < 5 else 'warn' if s.avg < 7 else 'good' }}">{{ '%.1f'|format(s.avg) }}</b>{% else %}<span class="meta">chưa làm</span>{% endif %}</td>
-    <td>{% if s.trend is not none %}<span class="{{ 'good' if s.trend > 0.2 else 'bad' if s.trend < -0.2 else 'meta' }}">{{ '▲' if s.trend > 0.2 else '▼' if s.trend < -0.2 else '■' }} {{ '%+.1f'|format(s.trend) }}</span>{% else %}<span class="meta">—</span>{% endif %}</td>
-    <td style="min-width:140px">{% if s.total_mat %}<div class="progressbar" title="{{ s.done }}/{{ s.total_mat }}"><div style="width:{{ (100 * s.completion)|round|int }}%"></div></div><span class="meta small">{{ s.done }}/{{ s.total_mat }} ({{ s.completion|pct }})</span>{% else %}—{% endif %}</td>
-    <td>{{ s.last|dt }}</td><td><a href="{{ url_for('t_student', sid=s.id) }}">Chi tiết</a></td></tr>{% endfor %}
-  </tbody></table></div>
-  <p class="meta small">Tiến bộ = điểm TB 3 lần gần nhất trừ điểm TB 3 lần đầu. Sinh viên có điểm thấp hiển thị trước.</p>
-  {% else %}<div class="empty">Chưa có sinh viên. Gửi mã lớp <span class="code">{{ course.join_code }}</span> để sinh viên đăng ký.</div>{% endif %}
+<div class="pgx">
+<div class="page-head">
+  <div><div class="eyebrow">Đánh giá</div><h1>Kết quả học tập</h1>
+    <p>Theo dõi điểm cả lớp, xem chi tiết từng sinh viên và thống kê từng đề kiểm tra của học phần {{ course.name }}.</p></div>
+  <div class="actions"><a class="btn" href="{{ url_for('t_results_csv') }}">{{ icon('download', 17) }} Xuất CSV</a></div>
 </div>
-<div class="panel"><h3>Kết quả theo bài kiểm tra</h3>
-  {% if exams %}<div class="tbl-wrap"><table class="t"><thead><tr><th>Đề</th><th>Đã làm</th><th>Điểm TB</th><th>Thấp – cao</th><th></th></tr></thead><tbody>
-  {% for e in exams %}<tr><td>{{ e.title }}</td><td>{{ e.takers }}/{{ e.n_students }} SV · {{ e.n }} lượt</td><td>{{ '%.1f'|format(e.avg) if e.avg is not none else '—' }}</td><td>{{ ('%.1f – %.1f'|format(e.lo, e.hi)) if e.lo is not none else '—' }}</td><td><a href="{{ url_for('t_exam', eid=e.id) }}">Chi tiết</a></td></tr>{% endfor %}
-  </tbody></table></div>{% else %}<div class="empty">Chưa có đề kiểm tra.</div>{% endif %}
+
+<div class="grid g-4">
+  <div class="card stat"><div class="stat-ico">{{ icon('users') }}</div><div><div class="stat-label">Đã làm ít nhất 1 đề</div>
+    <div class="stat-value">{{ stats.took }} <small class="of">/ {{ stats.enrolled }}</small></div><div class="stat-delta">{{ stats.enrolled - stats.took }} sinh viên chưa làm bài</div></div></div>
+  <div class="card stat"><div class="stat-ico amber">{{ icon('award') }}</div><div><div class="stat-label">Điểm TB {{ stats.last.title if stats.last else 'đề gần nhất' }}</div>
+    <div class="stat-value">{{ ('%.1f'|format(stats.last.avg)).replace('.', ',') if stats.last else '—' }}</div>
+    {% if stats.delta is not none %}<div class="stat-delta {{ 'up' if stats.delta >= 0 else 'down' }}">{{ ('%+.1f'|format(stats.delta)).replace('.', ',') }} so với {{ stats.prev.title }}</div>
+    {% else %}<div class="stat-delta">{{ stats.last.takers ~ ' sinh viên đã làm' if stats.last else 'Chưa có bài nộp' }}</div>{% endif %}</div></div>
+  <div class="card stat"><div class="stat-ico green">{{ icon('check') }}</div><div><div class="stat-label">Tỉ lệ đạt (≥ 5)</div>
+    <div class="stat-value">{{ ((100 * stats.passed / stats.scored)|round|int ~ '%') if stats.scored else '—' }}</div><div class="stat-delta">{{ stats.passed }} / {{ stats.scored }} sinh viên có điểm</div></div></div>
+  <div class="card stat"><div class="stat-ico red">{{ icon('alert') }}</div><div><div class="stat-label">Dưới 5 điểm</div>
+    <div class="stat-value">{{ stats.below }}</div><div class="stat-delta {{ 'down' if stats.below }}">{{ 'Cần theo dõi' if stats.below else 'Không có sinh viên nào' }}</div></div></div>
 </div>
-<form class="row" method="get"><div class="field" style="max-width:320px"><label for="ch">Xem kết quả trong chương</label><select id="ch" name="chuong" onchange="this.form.submit()"><option value="">Toàn học phần</option>{% for ch, _ in structure() %}<option value="{{ ch.id }}" {{ 'selected' if sel_ch == ch.id }}>{{ ch.title }}</option>{% endfor %}</select></div></form>
-<div class="grid2">
-  <div class="panel"><h3>Tỉ lệ đúng theo chương</h3>{{ rate_bars(bd.chapters|sort(attribute='correct_rate'), good=True) }}</div>
-  <div class="panel"><h3>Tỉ lệ đúng theo chủ đề</h3>{{ rate_bars(bd.topics|sort(attribute='correct_rate'), good=True, limit=15) }}</div>
-  <div class="panel"><h3>Tỉ lệ đúng theo mức độ nhận thức</h3>{{ rate_bars(bd.levels, good=True) }}</div>
+
+<div data-tabs>
+  <div class="tabs" role="tablist">
+    <button class="tab {{ 'on' if tab == 'lop' }}" type="button" data-tab="p-lop">{{ icon('list', 16) }} Bảng điểm cả lớp</button>
+    <button class="tab {{ 'on' if tab == 'de' }}" type="button" data-tab="p-de">{{ icon('bars', 16) }} Thống kê từng đề</button>
+  </div>
+
+  <!-- ===== Bảng điểm ===== -->
+  <div class="tab-panel {{ 'on' if tab == 'lop' }}" id="p-lop">
+    <section class="card">
+      <div class="toolbar">
+        <label class="search">{{ icon('search', 16) }}<input id="fq" placeholder="Tìm tên hoặc mã sinh viên" aria-label="Tìm sinh viên"></label>
+        <select id="fe" class="select" aria-label="Đề"><option value="">Tất cả đề</option>{% for e in exams|reverse %}<option value="{{ e.id }}">Đã làm: {{ e.title }}</option>{% endfor %}<option value="none">Chưa làm đề nào</option></select>
+        <select id="fs" class="select" aria-label="Mức điểm"><option value="">Mọi mức điểm</option><option value="g">Từ 8 trở lên</option><option value="m">5 – dưới 8</option><option value="b">Dưới 5</option></select>
+        {% set classes = students|map(attribute='class_name')|reject('equalto', '')|unique|sort|list %}
+        <select id="fc" class="select" aria-label="Lớp"><option value="">Mọi lớp</option>{% for k in classes %}<option>{{ k }}</option>{% endfor %}<option value="__none">Chưa có lớp</option></select>
+        <button class="btn sm" type="button" data-open="modal-class">{{ icon('users', 15) }} Gán lớp</button>
+        <span class="subtle" style="margin-left:auto"><b id="cnt">{{ students|length }}</b> sinh viên</span>
+      </div>
+      {% if students %}
+      <div class="table-wrap"><table class="table" id="tbl">
+        <thead><tr><th>Sinh viên</th><th>Mã SV</th><th>Lớp</th>{% for e in cols %}<th class="center exc" data-ex="{{ e.id }}" {{ 'data-def=1' if loop.revindex <= 4 }} {{ 'hidden' if loop.revindex > 4 }}>{{ e.title }}</th>{% endfor %}<th class="center">Lần làm</th><th class="center">Điểm TB</th><th></th></tr></thead>
+        <tbody>
+        {% for s in students %}
+          <tr class="row-link" data-sid="{{ s.id }}" data-cls="{{ s.class_name }}" data-q="{{ (s.name ~ ' ' ~ (s.code or '') ~ ' ' ~ s.username ~ ' ' ~ s.class_name)|lower }}" data-took=" {{ s.took|join(' ') }} "
+              data-band="{{ '' if s.exam_avg is none else 'g' if s.exam_avg >= 8 else 'm' if s.exam_avg >= 5 else 'b' }}" tabindex="0">
+            <td><div class="row" style="gap:10px;flex-wrap:nowrap"><span class="avatar av{{ s.id % 6 }}">{{ av_ini(s.name) }}</span><b>{{ s.name }}</b></div></td>
+            <td class="mono">{{ s.code or s.username }}</td>
+            <td>{% if s.class_name %}{{ s.class_name }}{% else %}<span class="badge amber">Chưa có</span>{% endif %}</td>
+            {% for v in s.exams %}{% set e = cols[loop.index0] %}<td class="center exc" data-ex="{{ e.id }}" data-v="{{ v if v is not none }}" {{ 'hidden' if loop.revindex > 4 }}>{{ sc(v) }}</td>{% endfor %}
+            <td class="center tries" data-tries="{{ s.tries|tojson|forceescape }}" data-all="{{ s.n }}"><b class="tn">{{ s.n }}</b>{% if s.n %}<div class="subtle ts">{{ s.n_exam_tries }} lượt đề · {{ s.n_practice }} luyện tập</div>{% endif %}</td>
+            <td class="center">{{ sc(s.exam_avg) }}</td>
+            <td class="center">{{ icon('chevright', 16) }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table></div>
+      <div class="empty" id="noRow" hidden>Không có sinh viên phù hợp bộ lọc.</div>
+      {% else %}<div class="empty">Chưa có sinh viên. Gửi mã lớp <b class="mono">{{ course.join_code }}</b> để sinh viên vào lớp.</div>{% endif %}
+    </section>
+    <p class="subtle mt-8">Điểm mỗi đề là điểm lần làm cao nhất (thang 10). Điểm TB = trung bình các đề đã làm; sinh viên chưa làm đề nào thì tính theo các bài luyện tập. Bấm vào một dòng để xem chi tiết.</p>
+  </div>
+
+  <!-- ===== Thống kê từng đề ===== -->
+  <div class="tab-panel {{ 'on' if tab == 'de' }}" id="p-de">
+    {% if ex %}
+    <div class="row" style="gap:8px;margin-bottom:16px"><b>Chọn đề:</b>{% for e in exams|reverse %}<a class="chip {{ 'on' if e.id == ex.sel.id }}" href="{{ url_for('t_results', de=e.id) }}">{{ e.title }}</a>{% endfor %}</div>
+    <div class="grid g-4">
+      <div class="card stat"><div><div class="stat-label">Bài nộp</div><div class="stat-value">{{ ex.n }}</div><div class="stat-delta">Chế độ {{ 'ngẫu nhiên' if ex.e.randomize else 'cố định' }} · {{ ex.nq }} câu</div></div></div>
+      <div class="card stat"><div><div class="stat-label">Điểm trung bình</div><div class="stat-value">{{ ('%.1f'|format(ex.avg)).replace('.', ',') }}</div><div class="stat-delta">Trung vị {{ ('%.1f'|format(ex.median)).replace('.', ',') }}</div></div></div>
+      <div class="card stat"><div><div class="stat-label">Cao nhất / thấp nhất</div><div class="stat-value">{{ ('%.1f'|format(ex.hi)).replace('.', ',') }} <small class="of">/ {{ ('%.1f'|format(ex.lo)).replace('.', ',') }}</small></div></div></div>
+      <div class="card stat"><div><div class="stat-label">Thời gian làm TB</div><div class="stat-value">{{ (ex.dur ~ "′") if ex.dur is not none else '—' }}</div><div class="stat-delta">{{ ('Giới hạn ' ~ ex.e.time_limit ~ ' phút') if ex.e.time_limit else 'Không giới hạn thời gian' }}</div></div></div>
+    </div>
+    <div class="grid" style="grid-template-columns:minmax(0,2fr) minmax(280px,1fr);align-items:stretch">
+      <section class="card">
+        <div class="card-head"><div><h2>Phân bố điểm</h2><p>Số sinh viên theo khoảng điểm · {{ ex.sel.title }}</p></div></div>
+        <div class="card-body">
+          {% set mx = [ex.bins|map(attribute=1)|max, 4]|max %}
+          <svg class="hist" viewBox="0 0 640 260" role="img" aria-label="Phân bố điểm">
+            {% for t in range(5) %}{% set y = 20 + 200 * t / 4 %}<line x1="40" x2="630" y1="{{ y }}" y2="{{ y }}" class="grid"/><text x="32" y="{{ y + 4 }}" text-anchor="end" class="axis">{{ (mx * (4 - t) / 4)|round|int }}</text>{% endfor %}
+            {% for lbl, v in ex.bins %}{% set x = 48 + loop.index0 * 73 %}{% set h = 200 * v / mx %}
+              <rect x="{{ x }}" y="{{ 220 - [h, 3]|max }}" width="56" height="{{ [h, 3]|max }}" rx="5" class="b{{ 'r' if loop.index0 < 3 else 'a' if loop.index0 == 3 else 'b' if loop.index0 < 6 else 'g' }}"><title>{{ lbl }}: {{ v }} sinh viên</title></rect>
+              {% if v %}<text x="{{ x + 28 }}" y="{{ 214 - h }}" text-anchor="middle" class="val">{{ v }}</text>{% endif %}
+              <text x="{{ x + 28 }}" y="244" text-anchor="middle" class="axis">{{ lbl }}</text>{% endfor %}
+          </svg>
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-head"><div><h2>Kết quả theo mức độ</h2><p>Tỉ lệ trả lời đúng</p></div></div>
+        <div class="card-body stack" style="gap:14px">
+          {% for lv in LEVELS %}{% set r = ex.levels|selectattr('name', 'equalto', lv)|first %}
+          <div class="lvl-row"><span class="lvl lvl-{{ loop.index }}">{{ lv }}</span><div class="pbar"><i class="{{ 'lv' ~ loop.index }}"style="width:{{ ((100 * r.correct_rate)|round|int) if r else 0 }}%"></i></div><b>{{ (((100 * r.correct_rate)|round|int) ~ '%') if r else '—' }}</b></div>
+          {% endfor %}
+        </div>
+      </section>
+    </div>
+    <section class="card">
+      <div class="card-head"><div><h2>{{ icon('alert', 18) }} Câu hỏi khó nhất</h2><p>Sắp xếp theo tỉ lệ trả lời sai</p></div>
+        <a class="btn sm" href="{{ url_for('t_analysis', de=ex.sel.id) }}">{{ icon('target', 15) }} Phân tích lỗi</a></div>
+      {% if ex.hard %}<ol class="hard-list">{% for h in ex.hard %}{% set lvi = LEVELS.index(h.level) + 1 if h.level in LEVELS else 0 %}
+        <li><span class="no">{{ loop.index }}.</span>
+          <div class="body"><b>{{ h.stem }}</b>
+            <div class="q-meta">{% if lvi %}<span class="lvl lvl-{{ lvi }}">{{ h.level }}</span>{% endif %}{% if h.ch %}<span class="badge">{{ h.ch }}</span>{% endif %}
+              {% if h.picks %}<span class="subtle">{% if h.picks[0][0] == 'Bỏ trống' %}Bỏ trống{% else %}Phương án nhiễu “{{ h.picks[0][0]|truncate(60) }}”{% endif %} — {{ (100 * h.picks[0][2] / h.n)|round|int }}% chọn</span>{% endif %}</div>
+            <div class="pbar sm"><i class="dr" style="width:{{ (100 * h.rate)|round|int }}%"></i></div></div>
+          <div class="rate"><b>{{ (100 * h.rate)|round|int }}%</b><span>trả lời sai</span></div></li>{% endfor %}</ol>
+      {% else %}<div class="empty">Chưa có câu nào bị trả lời sai.</div>{% endif %}
+    </section>
+    {% else %}<div class="card"><div class="empty">Chưa có đề kiểm tra nào có bài nộp. <a href="{{ url_for('t_exams') }}">Tạo đề kiểm tra</a>.</div></div>{% endif %}
+  </div>
 </div>
+
+<!-- Drawer chi tiết sinh viên (nạp khi bấm vào dòng) -->
+<div class="modal-back" id="modal-class"><form class="modal" method="post" action="{{ url_for('t_student_class') }}">
+  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="back" value="{{ request.full_path }}">
+  <div class="modal-head"><h2>{{ icon('users', 18) }} Gán lớp cho nhiều sinh viên</h2><button class="btn btn-ghost btn-icon sm" type="button" data-close aria-label="Đóng">{{ icon('x', 18) }}</button></div>
+  <div class="modal-body stack" style="gap:14px">
+    <div class="field"><label for="mc-name">Tên lớp</label><input id="mc-name" name="class_name" maxlength="60" required placeholder="VD: K47A Kế toán"></div>
+    <div class="field"><label for="mc-codes">Mã sinh viên (hoặc tên đăng nhập)</label><textarea id="mc-codes" name="codes" rows="7" required placeholder="Dán danh sách, mỗi dòng một mã — có thể copy nguyên cột mã SV từ Excel"></textarea>
+      <span class="help">Chỉ áp dụng cho sinh viên đã vào học phần này. Mã nào không tìm thấy sẽ được báo lại.</span></div>
+  </div>
+  <div class="modal-foot"><button class="btn" type="button" data-close>Huỷ</button><button class="btn pri">Gán lớp</button></div>
+</form></div>
+<div class="modal-back side" id="stuDrawer"><div class="modal drawer-panel" role="dialog" aria-modal="true" aria-label="Chi tiết sinh viên"><div class="drawer-load" id="stuBody"></div></div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const rows = [...document.querySelectorAll("#tbl tbody tr")], q = document.getElementById("fq"), fe = document.getElementById("fe"), fs = document.getElementById("fs");
+  const filt = () => {
+    const t = (q?.value || "").trim().toLowerCase(), e = fe?.value, b = fs?.value, k = document.getElementById("fc")?.value; let n = 0;
+    const one = e && e !== "none";
+    // one exam selected: show only that exam's column, and the score filter uses that exam's score
+    const defs = new Set([...document.querySelectorAll("#tbl th.exc[data-def]")].map(th => th.dataset.ex));
+    document.querySelectorAll("#tbl .exc").forEach(c => c.hidden = one ? c.dataset.ex !== e : !defs.has(c.dataset.ex));
+    const band = v => v === "" || v == null ? "" : +v >= 8 ? "g" : +v >= 5 ? "m" : "b";
+    rows.forEach(r => {
+      const td = r.querySelector("td.tries");
+      if (td) {  // attempts column: that exam's submissions when one exam is selected, otherwise everything
+        const tr = JSON.parse(td.dataset.tries || "{}");
+        td.querySelector(".tn").textContent = one ? (tr[e] || 0) : td.dataset.all;
+        const ts = td.querySelector(".ts"); if (ts) ts.hidden = one;
+      }
+      const sc = one ? r.querySelector(`td.exc[data-ex="${e}"]`)?.dataset.v : null;
+      const ok = (!k || (k === "__none" ? !r.dataset.cls : r.dataset.cls === k)) && (!t || r.dataset.q.includes(t)) && (!b || (one ? band(sc) : r.dataset.band) === b) &&
+                 (!e || (e === "none" ? r.dataset.took.trim() === "" : r.dataset.took.includes(" " + e + " ")));
+      r.hidden = !ok; n += ok;
+    });
+    document.getElementById("cnt").textContent = n;
+    const nr = document.getElementById("noRow"); if (nr) nr.hidden = n > 0;
+  };
+  [q, fe, fs, document.getElementById("fc")].forEach(x => x && x.addEventListener("input", filt));
+  const back = () => document.getElementById("stuDrawer"), body = () => document.getElementById("stuBody");
+  const openStu = async sid => {
+    body().innerHTML = '<div class="modal-body"><div class="empty">Đang tải…</div></div>';
+    back().classList.add("show");
+    try {
+      const r = await fetch(`{{ url_for('t_student', sid=0) }}`.replace(/0$/, sid) + "?panel=1");
+      body().innerHTML = r.ok ? await r.text() : '<div class="modal-body"><div class="empty">Không tải được dữ liệu.</div></div>';
+      body().querySelectorAll("input[name=back]").forEach(bk => bk.value = location.pathname + location.search);
+    } catch { body().innerHTML = '<div class="modal-body"><div class="empty">Không tải được dữ liệu.</div></div>'; }
+  };
+  rows.forEach(r => {
+    r.addEventListener("click", () => openStu(r.dataset.sid));
+    r.addEventListener("keydown", e => { if (e.key === "Enter") openStu(r.dataset.sid); });
+  });
+  document.addEventListener("click", e => {
+    if (e.target.closest("[data-pw]")) { const f = document.getElementById("pwBox"); if (f) { f.hidden = !f.hidden; f.querySelector("input[name=new_password]")?.focus(); } }
+    if (e.target.closest("[data-rand]")) { const i = document.querySelector("#pwBox input[name=new_password]"); const a = "abcdefghjkmnpqrstuvwxyz23456789"; i.value = Array.from(crypto.getRandomValues(new Uint8Array(8)), x => a[x % a.length]).join(""); }
+  });
+});
+</script>
 {% endblock %}

@@ -77,6 +77,15 @@ def cli():
             app.run(host="127.0.0.1", port=port, debug=True, threaded=True)
             return
         host = os.environ.get("HOST", "0.0.0.0")
+        if sys.platform == "win32":
+            # Keep Windows from idling into sleep / modern standby while the server window is open,
+            # otherwise students reaching the public link get "A timeout occurred". Released when the server stops.
+            import ctypes
+            # On "Modern Standby" laptops an idle screen-off puts the machine into standby, so the display must
+            # also be kept from idling off (closing the lid with lid action "Do nothing" still turns the panel off).
+            ES_CONTINUOUS, ES_SYSTEM_REQUIRED, ES_DISPLAY_REQUIRED, ES_AWAYMODE_REQUIRED = 0x80000000, 0x1, 0x2, 0x40
+            if ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED | ES_AWAYMODE_REQUIRED):
+                print("Đã yêu cầu Windows giữ máy thức (không ngủ, không tự tắt màn hình) khi máy chủ đang chạy.")
         print(f"Hệ thống Trợ lý Học tập đang chạy tại http://localhost:{port}  (Ctrl+C để dừng)")
         try:
             from waitress import serve

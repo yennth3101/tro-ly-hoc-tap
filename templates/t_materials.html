@@ -2,7 +2,7 @@
 {% from "_macros.html" import placement_select with context %}
 {% block main %}
 {{ head('t', 'Học liệu', 'Quản lý học liệu', 'Tải tài liệu PDF, Word, PowerPoint; phân loại theo chương và bài học; đưa vào kho tri thức để AI dùng khi trả lời sinh viên và soạn bài.') }}
-<div class="tabs"><a class="on" href="{{ url_for('t_materials') }}">Học liệu</a><a href="{{ url_for('t_structure') }}">Cấu trúc chương / bài ({{ structure()|length }} chương)</a></div>
+<div class="tabs" hidden><a class="on" href="{{ url_for('t_materials') }}">Học liệu</a><a href="{{ url_for('t_structure') }}">Cấu trúc chương / bài ({{ structure()|length }} chương)</a></div>
 {% if not structure() %}<div class="notice">Học phần chưa có chương nào. <a href="{{ url_for('t_structure') }}">Tạo chương và bài học</a> trước để phân loại tài liệu.</div>{% endif %}
 <form class="panel" method="post" enctype="multipart/form-data">
   <h3>Tải tài liệu lên</h3><input type="hidden" name="csrf" value="{{ csrf }}">

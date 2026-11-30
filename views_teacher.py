@@ -54,7 +54,17 @@ def t_structure():
            UNION ALL SELECT 'l' || lesson_id, COUNT(*) FROM materials WHERE course_id = ? AND lesson_id IS NOT NULL GROUP BY lesson_id""",
         (c["id"], c["id"]))}
     qcounts = {r["chapter_id"]: r["n"] for r in db.execute("SELECT chapter_id, COUNT(*) AS n FROM questions WHERE course_id = ? GROUP BY chapter_id", (c["id"],))}
-    return render_template("t_structure.html", tree=course_structure(c["id"]), counts=counts, qcounts=qcounts)
+    lec = {}  # lectures per chapter ('c<id>') and per lesson ('l<id>'): (total, published)
+    for r in db.execute("SELECT chapter_id, lesson_id, published FROM lectures WHERE course_id = ?", (c["id"],)):
+        for k in ([f"c{r['chapter_id']}"] if r["chapter_id"] else []) + ([f"l{r['lesson_id']}"] if r["lesson_id"] else []):
+            t = lec.setdefault(k, [0, 0])
+            t[0] += 1
+            t[1] += r["published"] or 0
+    tree = course_structure(c["id"])
+    stats = dict(chapters=len(tree), lessons=sum(len(ls) for _, ls in tree),
+                 materials=db.execute("SELECT COUNT(*) FROM materials WHERE course_id = ?", (c["id"],)).fetchone()[0],
+                 lectures=db.execute("SELECT COUNT(*) FROM lectures WHERE course_id = ?", (c["id"],)).fetchone()[0])
+    return render_template("t_structure.html", tree=tree, counts=counts, qcounts=qcounts, lec=lec, stats=stats)
 
 
 # ---------------- 1. materials ----------------
@@ -221,10 +231,9 @@ def lecture_md(l):
 @app.route("/gv/bai-giang", endpoint="t_lectures")
 @login_required(T)
 def t_lectures():
-    rows = get_db().execute("""SELECT l.*, c.title AS chapter, s.title AS lesson FROM lectures l LEFT JOIN chapters c ON c.id = l.chapter_id
-                               LEFT JOIN lessons s ON s.id = l.lesson_id WHERE l.course_id = ? ORDER BY c.position, l.updated_at DESC""",
-                            (current_course()["id"],)).fetchall()
-    return render_template("t_lectures.html", rows=rows, samples=default_samples(current_user()["id"]))
+    tab = request.args.get("tab", "list")
+    last = get_db().execute("SELECT id FROM lectures WHERE course_id = ? ORDER BY updated_at DESC LIMIT 1", (current_course()["id"],)).fetchone()
+    return redirect(url_for("t_lecture_edit", tab=tab, id=last["id"] if last and tab != "list" else None))
 
 
 @app.route("/gv/bai-giang/soan", methods=["GET", "POST"], endpoint="t_lecture_edit")
@@ -239,24 +248,61 @@ def t_lecture_edit():
             return redirect(url_for("t_lecture_edit", id=lec["id"] if lec else None))
         cid, lid = parse_placement(f.get("placement"))
         src = [int(x) for x in f.getlist("sources") if x.isdigit()]
+        rv = [k for k in ai.SECTIONS if f.get("rv_" + k)]
+        all_rv = len(rv) == len(ai.SECTIONS)
+        published = 1 if f.get("published") else 0
+        if f.get("publish_now"):
+            if all_rv:
+                published = 1
+            else:
+                flash("Chỉ công bố được khi đã rà soát đủ tất cả các phần.")
+        if f.get("unpublish"):
+            published = 0
         vals = (f["title"].strip(), cid, lid, int(f.get("minutes") or 90), f.get("audience", ""), jdump(src), f.get("objectives", ""), f.get("summary", ""),
-                f.get("content", ""), f.get("examples", ""), f.get("review", ""), 1 if f.get("reviewed") else 0, 1 if f.get("published") else 0, now())
+                f.get("content", ""), f.get("examples", ""), f.get("review", ""), 1 if all_rv else 0, jdump(rv), published, now())
         if lec:
             db.execute("""UPDATE lectures SET title=?, chapter_id=?, lesson_id=?, minutes=?, audience=?, source_ids=?, objectives=?, summary=?, content=?,
-                          examples=?, review=?, reviewed=?, published=?, updated_at=? WHERE id=?""", (*vals, lec["id"]))
+                          examples=?, review=?, reviewed=?, reviewed_sections=?, published=?, updated_at=? WHERE id=?""", (*vals, lec["id"]))
             lid_ = lec["id"]
         else:
             lid_ = db.execute("""INSERT INTO lectures (title, chapter_id, lesson_id, minutes, audience, source_ids, objectives, summary, content, examples,
-                                 review, reviewed, published, updated_at, course_id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                 review, reviewed, reviewed_sections, published, updated_at, course_id, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                               (*vals, c["id"], now())).lastrowid
         db.commit()
-        flash("Đã lưu bài giảng." + ("" if f.get("reviewed") else " Nhớ rà soát nội dung AI tạo trước khi công bố cho sinh viên."))
-        return redirect(url_for("t_lecture_edit", id=lid_))
-    kb = db.execute("""SELECT m.id, m.title, m.chapter_id, m.lesson_id, c.title AS chapter, l.title AS lesson FROM materials m
+        if f.get("publish_now") and published:
+            flash("Đã công bố bài giảng cho sinh viên.")
+        elif f.get("unpublish"):
+            flash("Đã ẩn bài giảng khỏi sinh viên.")
+        else:
+            flash("Đã lưu bài giảng." + ("" if all_rv else f" Đã rà soát {len(rv)}/{len(ai.SECTIONS)} phần."))
+        return redirect(url_for("t_lecture_edit", id=lid_, tab=f.get("tab") or None))
+    kb = db.execute("""SELECT m.id, m.title, m.kind, m.file_name, m.chapter_id, m.lesson_id, c.title AS chapter, l.title AS lesson FROM materials m
                        LEFT JOIN chapters c ON c.id = m.chapter_id LEFT JOIN lessons l ON l.id = m.lesson_id
                        WHERE m.course_id = ? AND m.in_kb = 1 ORDER BY c.position, c.id, l.position, l.id, m.title""", (c["id"],)).fetchall()
-    return render_template("t_lecture_edit.html", lec=lec, kb=kb, selected=set(jload(lec["source_ids"])) if lec else set(), sections=ai.SECTIONS,
-                           samples=default_samples(current_user()["id"]))
+    samples = default_samples(current_user()["id"])
+    deck = []
+    if samples.get("pptx"):
+        try:
+            deck = docs.sample_outline_pptx(open(tpl_path(samples["pptx"]["file_path"]), "rb").read())
+        except Exception:
+            deck = []
+    lectures = db.execute("""SELECT l.*, ch.title AS chapter, s.title AS lesson FROM lectures l LEFT JOIN chapters ch ON ch.id = l.chapter_id
+                             LEFT JOIN lessons s ON s.id = l.lesson_id WHERE l.course_id = ? ORDER BY ch.position, l.updated_at DESC""", (c["id"],)).fetchall()
+    ch = db.execute("SELECT title FROM chapters WHERE id = ?", (lec["chapter_id"],)).fetchone() if lec and lec["chapter_id"] else None
+    ls = db.execute("SELECT title FROM lessons WHERE id = ?", (lec["lesson_id"],)).fetchone() if lec and lec["lesson_id"] else None
+    pre = (request.args.get("chuong", type=int), request.args.get("bai", type=int))
+    return render_template("t_lecture_edit.html", lec=lec, kb=kb, pre=pre, selected=set(jload(lec["source_ids"])) if lec else set(), sections=ai.SECTIONS,
+                           samples=samples, deck=deck, lectures=lectures, tab=request.args.get("tab", "content"),
+                           reviewed=set(jload(lec["reviewed_sections"])) if lec else set(), lec_chapter=ch["title"] if ch else "", lec_lesson=ls["title"] if ls else "")
+
+
+@app.route("/gv/mau/<int:tid>/tai", endpoint="t_sample_download")
+@login_required(T, course=False)
+def t_sample_download(tid):
+    t = get_db().execute("SELECT * FROM templates WHERE id = ? AND teacher_id = ?", (tid, current_user()["id"])).fetchone()
+    if not t:
+        abort(404)
+    return send_file(tpl_path(t["file_path"]), as_attachment=True, download_name=f"{t['name']}.{t['kind']}")
 
 
 @app.route("/gv/bai-giang/<int:lid>/xoa", methods=["POST"], endpoint="t_lecture_delete")
@@ -317,6 +363,7 @@ def default_samples(uid):
 @login_required(T)
 def t_lecture_samples():
     db, u = get_db(), current_user()
+    back = url_for("t_lecture_edit", tab="mau", id=request.form.get("lecture_id") or None)
     kind = request.form.get("kind")
     if kind not in ("docx", "pptx"):
         abort(400)
@@ -325,12 +372,12 @@ def t_lecture_samples():
         db.execute("UPDATE templates SET is_default = 0 WHERE teacher_id = ? AND kind = ?", (u["id"], kind))
         db.commit()
         flash(f"Đã bỏ {label.lower()}. Tệp vẫn còn trong mục Xuất theo mẫu.")
-        return redirect(url_for("t_lectures"))
+        return redirect(back)
     file = request.files.get("file")
     ext = os.path.splitext(file.filename if file else "")[1].lower()
     if ext != "." + kind:
         flash(f"{label} phải là tệp .{kind}. Tệp .doc/.ppt cũ hãy mở bằng Office rồi lưu lại dạng .{kind}.")
-        return redirect(url_for("t_lectures"))
+        return redirect(back)
     path, data = save_upload(file, "templates")
     try:
         if kind == "docx":
@@ -348,16 +395,16 @@ def t_lecture_samples():
         except OSError:
             pass
         flash(f"Không đọc được tệp mẫu: {e}")
-        return redirect(url_for("t_lectures"))
+        return redirect(back)
     if not n:
         flash("Tệp mẫu trống, hãy chọn tệp khác.")
-        return redirect(url_for("t_lectures"))
+        return redirect(back)
     db.execute("UPDATE templates SET is_default = 0 WHERE teacher_id = ? AND kind = ?", (u["id"], kind))
     db.execute("INSERT INTO templates (teacher_id, name, kind, file_path, placeholders, instructions, created_at, is_default) VALUES (?,?,?,?,?,?,?,1)",
                (u["id"], os.path.splitext(file.filename)[0], kind, path, jdump(keys), request.form.get("instructions", "").strip(), now()))
     db.commit()
     flash(f"Đã nhận {label.lower()} ({n} {what}" + (f": {', '.join(names)}…" if names else "") + "). Từ giờ AI sẽ soạn theo mẫu này.")
-    return redirect(url_for("t_lectures"))
+    return redirect(back)
 
 
 def _form_draft_md(f):
@@ -591,16 +638,13 @@ def q_dict(q):
                 chapter_id=q["chapter_id"], lesson_id=q["lesson_id"], status=q["status"], source=q["source"])
 
 
-@app.route("/gv/cau-hoi", endpoint="t_questions")
-@login_required(T)
-def t_questions():
-    db, c = get_db(), current_course()
-    a = request.args
-    sql = """SELECT q.*, ch.title AS chapter,
+def question_filter(course_id, a):
+    """SQL + args for the question list, honouring the page filters (chuong, muc, tt, loai, q)."""
+    sql = """SELECT q.*, ch.title AS chapter, ch.position AS ch_pos,
              (SELECT COUNT(*) FROM attempt_answers x WHERE x.question_id = q.id) AS used,
              (SELECT COUNT(*) FROM attempt_answers x WHERE x.question_id = q.id AND x.correct = 0) AS wrong
              FROM questions q LEFT JOIN chapters ch ON ch.id = q.chapter_id WHERE q.course_id = ?"""
-    args = [c["id"]]
+    args = [course_id]
     if a.get("chuong") == "none":
         sql += " AND q.chapter_id IS NULL"
     elif a.get("chuong"):
@@ -613,12 +657,82 @@ def t_questions():
     if a.get("q"):
         sql += " AND (q.stem LIKE ? OR q.topic LIKE ? OR q.component LIKE ?)"
         args += [f"%{a['q']}%"] * 3
+    return sql, args
+
+
+@app.route("/gv/cau-hoi.docx", endpoint="t_questions_docx")
+@login_required(T)
+def t_questions_docx():
+    db, c = get_db(), current_course()
+    sql, args = question_filter(c["id"], request.args)
+    rows = db.execute(sql + " ORDER BY ch.position IS NULL, ch.position, q.id", args).fetchall()
+    if not rows:
+        flash("Không có câu hỏi nào để xuất với bộ lọc hiện tại.")
+        return redirect(url_for("t_questions", **request.args))
+    labels = question_labels(c["id"])
+    groups = {}
+    for r in rows:
+        d = q_dict(r)
+        d["label"] = labels.get(r["id"], "")
+        groups.setdefault(r["chapter"] or "Chưa phân loại chương", []).append(d)
+    a = request.args
+    scope = " · ".join(x for x in [
+        next((ch["title"] for ch, _ in course_structure(c["id"]) if str(ch["id"]) == a.get("chuong")), ""),
+        a.get("muc", ""), {"approved": "Đã duyệt", "pending": "Chờ duyệt"}.get(a.get("tt", ""), "")] if x)
+    with_key = request.args.get("dap_an") == "1"
+    data = docs.qbank_docx(c, list(groups.items()), LEVELS, with_key=with_key, scope=scope)
+    name = f"Ngan hang cau hoi - {c['code']}" + (" - dap an" if with_key else "")
+    return send_file(io.BytesIO(data), as_attachment=True, download_name=f"{name}.docx")
+
+
+@app.route("/gv/cau-hoi", endpoint="t_questions")
+@login_required(T)
+def t_questions():
+    db, c = get_db(), current_course()
+    a = request.args
+    sql, args = question_filter(c["id"], a)
     rows = db.execute(sql + " ORDER BY q.status DESC, ch.position, q.topic, q.id DESC", args).fetchall()
     matrix = {}
     for r in db.execute("SELECT chapter_id, level, COUNT(*) AS n FROM questions WHERE course_id = ? AND status = 'approved' GROUP BY 1, 2", (c["id"],)):
         matrix[(r["chapter_id"], r["level"])] = r["n"]
     pending = db.execute("SELECT COUNT(*) FROM questions WHERE course_id = ? AND status = 'pending'", (c["id"],)).fetchone()[0]
-    return render_template("t_questions.html", rows=[(r, q_dict(r)) for r in rows], matrix=matrix, pending=pending, f=a)
+    # question codes like C3.01 (chapter position . order within chapter)
+    labels, seq = {}, {}
+    for r in db.execute("""SELECT q.id, ch.position AS pos FROM questions q LEFT JOIN chapters ch ON ch.id = q.chapter_id
+                           WHERE q.course_id = ? ORDER BY ch.position IS NULL, ch.position, q.id""", (c["id"],)):
+        key = r["pos"] if r["pos"] is not None else 0
+        seq[key] = seq.get(key, 0) + 1
+        labels[r["id"]] = f"C{key}.{seq[key]:02d}"
+    pend_ch = {r[0]: r[1] for r in db.execute("SELECT chapter_id, COUNT(*) FROM questions WHERE course_id = ? AND status = 'pending' GROUP BY 1", (c["id"],))}
+    tot = db.execute("""SELECT COUNT(*), SUM(CASE WHEN x.correct = 0 THEN 1 ELSE 0 END) FROM attempt_answers x
+                        JOIN attempts t ON t.id = x.attempt_id WHERE t.course_id = ? AND x.chosen IS NOT NULL""", (c["id"],)).fetchone()
+    stats = dict(
+        total=db.execute("SELECT COUNT(*) FROM questions WHERE course_id = ?", (c["id"],)).fetchone()[0],
+        approved=db.execute("SELECT COUNT(*) FROM questions WHERE course_id = ? AND status = 'approved'", (c["id"],)).fetchone()[0],
+        pending=pending,
+        chapters=db.execute("SELECT COUNT(*) FROM chapters WHERE course_id = ?", (c["id"],)).fetchone()[0],
+        lessons=db.execute("SELECT COUNT(*) FROM lessons l JOIN chapters ch ON ch.id = l.chapter_id WHERE ch.course_id = ?", (c["id"],)).fetchone()[0],
+        answers=tot[0] or 0, wrong_rate=round(100 * (tot[1] or 0) / tot[0]) if tot[0] else None,
+    )
+    # most-missed questions (follows the chapter filter), with the distractor chosen most often
+    hard = []
+    hsql = """SELECT q.id, q.stem, q.chapter_id, COUNT(x.id) AS used, SUM(CASE WHEN x.correct = 0 THEN 1 ELSE 0 END) AS wrong
+              FROM questions q JOIN attempt_answers x ON x.question_id = q.id WHERE q.course_id = ? AND x.chosen IS NOT NULL"""
+    hargs = [c["id"]]
+    if a.get("chuong") and a.get("chuong") != "none":
+        hsql += " AND q.chapter_id = ?"; hargs.append(int(a["chuong"]))
+    for r in db.execute(hsql + " GROUP BY q.id HAVING wrong > 0 ORDER BY 1.0 * wrong / used DESC, used DESC LIMIT 10", hargs):
+        picks = {}
+        for x in db.execute("SELECT options, errors, chosen FROM attempt_answers WHERE question_id = ? AND correct = 0 AND chosen IS NOT NULL", (r["id"],)):
+            opts, errs = jload(x["options"]), jload(x["errors"], [])
+            if 0 <= x["chosen"] < len(opts):
+                k = opts[x["chosen"]]
+                picks.setdefault(k, [0, errs[x["chosen"]] if x["chosen"] < len(errs) else ""])[0] += 1
+        top = max(picks.items(), key=lambda kv: kv[1][0]) if picks else None
+        hard.append(dict(id=r["id"], label=labels.get(r["id"], ""), stem=r["stem"], used=r["used"], rate=round(100 * r["wrong"] / r["used"]),
+                         pick=top[0] if top else "", pick_pct=round(100 * top[1][0] / r["used"]) if top else 0, pick_err=top[1][1] if top else ""))
+    return render_template("t_questions.html", rows=[(r, q_dict(r)) for r in rows], matrix=matrix, pending=pending, f=a,
+                           labels=labels, pend_ch=pend_ch, stats=stats, hard=hard, tab=a.get("tab", "list"))
 
 
 @app.route("/gv/cau-hoi/sua", methods=["GET", "POST"], endpoint="t_question_edit")
@@ -713,7 +827,7 @@ def api_questions():
             yield f"P:{made}/{total}:{k}/{len(batches)}\n"
             try:
                 out = None
-                for item in ai.json_with_heartbeat(ai.SYSTEM_QUESTIONS, ai.user_with_sources(sources, ai.question_instruction(want, topics, seen[-120:])),
+                for item in ai.json_with_heartbeat(ai.SYSTEM_QUESTIONS, ai.user_with_sources(sources, ai.question_instruction(want, topics, seen[-120:]), questions=True),
                                                    ai.QUESTION_SCHEMA, effort="medium"):
                     if item is None:
                         yield ".\n"
@@ -770,6 +884,20 @@ def pick_questions(course_id, chapter_ids, topic_filter, matrix):
     return chosen, short
 
 
+def pick_for_spec(course_id, spec):
+    """Draw questions for an exam spec: per-chapter matrix ("cmatrix": {chapter_id: {level: n}}) or the older per-level matrix."""
+    cm = spec.get("cmatrix")
+    if not cm:
+        return pick_questions(course_id, spec.get("chapters", []), spec.get("topic", ""), spec.get("matrix", {}))
+    ids, short = [], []
+    titles = {r["id"]: r["title"] for r in get_db().execute("SELECT id, title FROM chapters WHERE course_id = ?", (course_id,))}
+    for ch, row in cm.items():
+        got, miss = pick_questions(course_id, [int(ch)], spec.get("topic", ""), row)
+        ids += got
+        short += [f"{titles.get(int(ch), 'Chương')} – {m}" for m in miss]
+    return ids, short
+
+
 def parse_dt(s):
     try:
         return datetime.strptime(s, "%Y-%m-%dT%H:%M").timestamp() if s else None
@@ -780,36 +908,81 @@ def parse_dt(s):
 @app.route("/gv/de-kiem-tra", endpoint="t_exams")
 @login_required(T)
 def t_exams():
-    return render_template("t_exams.html", rows=an.exam_summary(current_course()["id"]))
+    db, c = get_db(), current_course()
+    exams = db.execute("SELECT * FROM exams WHERE course_id = ? ORDER BY created_at DESC", (c["id"],)).fetchall()
+    enrolled = db.execute("SELECT COUNT(*) FROM enrollments WHERE course_id = ?", (c["id"],)).fetchone()[0]
+    info = {}
+    for e in exams:
+        r = db.execute("""SELECT COUNT(*) AS att, COUNT(DISTINCT student_id) AS stu FROM attempts WHERE exam_id = ? AND submitted_at IS NOT NULL""", (e["id"],)).fetchone()
+        spec = jload(e["spec"], {})
+        n = sum(sum(v.values()) for v in spec.get("cmatrix", {}).values()) or sum(spec.get("matrix", {}).values()) or len(jload(e["question_ids"]))
+        t = now()
+        status = ("Bản nháp", "") if not e["published"] else ("Đã đóng", "red") if e["closes_at"] and e["closes_at"] < t else \
+                 ("Đã lên lịch", "blue") if e["opens_at"] and e["opens_at"] > t else ("Đang mở", "green")
+        info[e["id"]] = dict(att=r["att"], stu=r["stu"], n=n, status=status)
+    sel_arg = request.args.get("id")
+    sel = None
+    if sel_arg != "moi":
+        sel = next((e for e in exams if str(e["id"]) == sel_arg), exams[0] if exams else None)
+    avail = {}
+    for r in db.execute("SELECT chapter_id, level, COUNT(*) AS n FROM questions WHERE course_id = ? AND status = 'approved' GROUP BY 1, 2", (c["id"],)):
+        avail[(r["chapter_id"], r["level"])] = r["n"]
+    cm = {}
+    if sel:
+        spec = jload(sel["spec"], {})
+        cm = {int(k): v for k, v in spec.get("cmatrix", {}).items()}
+        if not cm and spec.get("matrix"):  # older exams: show their per-level totals on the first chapter they used
+            first = (spec.get("chapters") or [None])[0]
+            cm = {first: spec["matrix"]} if first else {}
+    return render_template("t_exams.html", exams=exams, info=info, sel=sel, enrolled=enrolled, avail=avail, cm=cm, now_ts=now())
+
+
+@app.route("/gv/de-kiem-tra/luu", methods=["POST"], endpoint="t_exam_save")
+@login_required(T)
+def t_exam_save():
+    db, c, f = get_db(), current_course(), request.form
+    e = owned("exams", int(f["id"])) if f.get("id") else None
+    chapters = [ch for ch, _ in course_structure(c["id"])]
+    cm = {}
+    for ch in chapters:
+        row = {lv: max(0, int(f.get(f"n_{ch['id']}_{i}") or 0)) for i, lv in enumerate(LEVELS)}
+        if any(row.values()):
+            cm[str(ch["id"])] = row
+    spec = dict(cmatrix=cm, chapters=[int(k) for k in cm], matrix={lv: sum(r[lv] for r in cm.values()) for lv in LEVELS}, topic="")
+    randomize = 0 if f.get("mode") == "fixed" else 1
+    publish = 1 if f.get("published") or f.get("save_publish") else 0
+    n_att = db.execute("SELECT COUNT(*) FROM attempts WHERE exam_id = ?", (e["id"],)).fetchone()[0] if e else 0
+    old_spec = jload(e["spec"], {}) if e else {}
+    ids = jload(e["question_ids"]) if e else []
+    if not e or old_spec.get("cmatrix") != cm:
+        if e and n_att and not randomize:
+            flash("Đề cố định đã có bài làm nên không đổi bộ câu; chỉ cập nhật cài đặt.")
+            spec = old_spec
+        else:
+            ids, short = pick_for_spec(c["id"], spec)
+            if short or not ids:
+                flash("Ngân hàng chưa đủ câu đã duyệt: " + "; ".join(short or ["chưa chọn số câu nào"]) + ". Hãy giảm số câu hoặc duyệt thêm câu hỏi.")
+                return redirect(url_for("t_exams", id=e["id"] if e else "moi"))
+    vals = (f.get("title", "").strip() or "Đề kiểm tra", jdump(spec), jdump(ids), int(f.get("time_limit") or 0), int(f.get("max_attempts") or 0),
+            parse_dt(f.get("opens_at")), parse_dt(f.get("closes_at")), 1 if f.get("show_answers") else 0, publish, randomize,
+            1 if f.get("shuffle_q") else 0, 1 if f.get("shuffle_opts") else 0)
+    if e:
+        db.execute("""UPDATE exams SET title=?, spec=?, question_ids=?, time_limit=?, max_attempts=?, opens_at=?, closes_at=?, show_answers=?,
+                      published=?, randomize=?, shuffle_q=?, shuffle_opts=? WHERE id=?""", (*vals, e["id"]))
+        eid = e["id"]
+    else:
+        eid = db.execute("""INSERT INTO exams (title, spec, question_ids, time_limit, max_attempts, opens_at, closes_at, show_answers, published,
+                            randomize, shuffle_q, shuffle_opts, course_id, description, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                         (*vals, c["id"], "", now())).lastrowid
+    db.commit()
+    flash(f"Đã lưu đề {len(ids)} câu." + (" Đề đã được công bố cho sinh viên." if publish else " Đề chưa công bố."))
+    return redirect(url_for("t_exams", id=eid))
 
 
 @app.route("/gv/de-kiem-tra/tao", methods=["GET", "POST"], endpoint="t_exam_new")
 @login_required(T)
 def t_exam_new():
-    db, c = get_db(), current_course()
-    avail = {}
-    for r in db.execute("SELECT chapter_id, level, COUNT(*) AS n FROM questions WHERE course_id = ? AND status = 'approved' GROUP BY 1, 2", (c["id"],)):
-        avail[(r["chapter_id"], r["level"])] = r["n"]
-    if request.method == "POST":
-        f = request.form
-        chapter_ids = [int(x) for x in f.getlist("chapters") if x.isdigit()]
-        matrix = {lv: max(0, int(f.get(f"n_{i}") or 0)) for i, lv in enumerate(LEVELS)}
-        ids, short = pick_questions(c["id"], chapter_ids, f.get("topic", "").strip(), matrix)
-        if short or not ids:
-            flash("Ngân hàng chưa đủ câu hỏi: " + "; ".join(short or ["chưa chọn số câu"]) + ". Hãy giảm số câu hoặc duyệt thêm câu hỏi.")
-            return render_template("t_exam_new.html", avail=avail, f=f, avail_js={f"{k[0] or ''}|{k[1]}": v for k, v in avail.items()})
-        spec = dict(chapters=chapter_ids, matrix=matrix, topic=f.get("topic", ""))
-        randomize = 0 if f.get("mode") == "fixed" else 1
-        eid = db.execute("""INSERT INTO exams (course_id, title, description, spec, question_ids, time_limit, max_attempts, opens_at, closes_at, show_answers,
-                            published, created_at, randomize) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                         (c["id"], f["title"].strip() or "Đề kiểm tra", f.get("description", ""), jdump(spec), jdump(ids), int(f.get("time_limit") or 0),
-                          int(f.get("max_attempts") or 0), parse_dt(f.get("opens_at")), parse_dt(f.get("closes_at")), 1 if f.get("show_answers") else 0,
-                          1 if f.get("published") else 0, now(), randomize)).lastrowid
-        db.commit()
-        flash(f"Đã tạo đề {len(ids)} câu. " + ("Mỗi sinh viên sẽ rút một bộ câu ngẫu nhiên khác nhau từ ngân hàng; bên dưới là một bộ mẫu."
-                                                if randomize else "Cả lớp làm cùng bộ câu này (thứ tự câu và đáp án vẫn được tráo)."))
-        return redirect(url_for("t_exam", eid=eid))
-    return render_template("t_exam_new.html", avail=avail, f={}, avail_js={f"{k[0] or ''}|{k[1]}": v for k, v in avail.items()})
+    return redirect(url_for("t_exams", id="moi"))
 
 
 def exam_questions(e):
@@ -830,8 +1003,7 @@ def t_exam(eid):
         if act == "publish":
             db.execute("UPDATE exams SET published = 1 - published WHERE id = ?", (eid,))
         elif act == "regen" and (e["randomize"] or not n_att):
-            spec = jload(e["spec"], {})
-            ids, short = pick_questions(c["id"], spec.get("chapters", []), spec.get("topic", ""), spec.get("matrix", {}))
+            ids, short = pick_for_spec(c["id"], jload(e["spec"], {}))
             if short:
                 flash("Không đủ câu để tạo lại: " + "; ".join(short))
             else:
@@ -883,10 +1055,66 @@ def t_exam_docx(eid):
 @app.route("/gv/ket-qua", endpoint="t_results")
 @login_required(T)
 def t_results():
-    c = current_course()
-    ch = request.args.get("chuong", type=int)
-    return render_template("t_results.html", students=an.student_overview(c["id"]), bd=an.breakdown(c["id"], chapter_id=ch),
-                           exams=an.exam_summary(c["id"]), sel_ch=ch)
+    db, c = get_db(), current_course()
+    students = an.student_overview(c["id"])
+    exams = [e for e in an.exam_summary(c["id"]) if e["n"]]  # exams with at least one submission, oldest first
+    best = {}  # (student, exam) -> best score
+    for r in db.execute("""SELECT student_id, exam_id, MAX(10.0 * score / total) AS b FROM attempts
+                           WHERE course_id = ? AND exam_id IS NOT NULL AND submitted_at IS NOT NULL GROUP BY 1, 2""", (c["id"],)):
+        best[(r["student_id"], r["exam_id"])] = r["b"]
+    tries = {}  # student -> {exam_id or 0 for practice: submitted attempts}
+    for r in db.execute("""SELECT student_id, COALESCE(exam_id, 0) AS e, COUNT(*) AS n FROM attempts
+                           WHERE course_id = ? AND submitted_at IS NOT NULL GROUP BY 1, 2""", (c["id"],)):
+        tries.setdefault(r["student_id"], {})[r["e"]] = r["n"]
+    cols = exams  # every exam gets a column; the page shows the latest 4 unless one exam is filtered
+    for st in students:
+        sc = [best[(st["id"], e["id"])] for e in exams if (st["id"], e["id"]) in best]
+        st["exam_avg"] = sum(sc) / len(sc) if sc else st["avg"]
+        st["exams"] = [best.get((st["id"], e["id"])) for e in cols]
+        st["took"] = [e["id"] for e in exams if (st["id"], e["id"]) in best]
+        t = tries.get(st["id"], {})
+        st["tries"] = {str(k): v for k, v in t.items() if k}
+        st["n_exam_tries"], st["n_practice"] = sum(v for k, v in t.items() if k), t.get(0, 0)
+    students.sort(key=lambda x: (x["exam_avg"] is None, x["name"]))
+    enrolled = len(students)
+    took = sum(1 for x in students if x["took"])
+    scored = [x for x in students if x["exam_avg"] is not None]
+    passed = sum(1 for x in scored if x["exam_avg"] >= 5)
+    last = exams[-1] if exams else None
+    prev = exams[-2] if len(exams) > 1 else None
+    stats = dict(enrolled=enrolled, took=took, scored=len(scored), passed=passed, below=len(scored) - passed,
+                 last=last, delta=(last["avg"] - prev["avg"]) if last and prev else None, prev=prev)
+    # per-exam statistics tab
+    sel = next((e for e in exams if e["id"] == request.args.get("de", type=int)), exams[-1] if exams else None)
+    ex = None
+    if sel:
+        e = db.execute("SELECT * FROM exams WHERE id = ?", (sel["id"],)).fetchone()
+        rows = db.execute("SELECT 10.0 * score / total AS s, submitted_at - started_at AS d FROM attempts WHERE exam_id = ? AND submitted_at IS NOT NULL",
+                          (sel["id"],)).fetchall()
+        sc = sorted(r["s"] for r in rows)
+        k = len(sc)
+        median = (sc[k // 2] if k % 2 else (sc[k // 2 - 1] + sc[k // 2]) / 2) if k else None
+        edges = [(0, 2), (2, 4), (4, 5), (5, 6), (6, 7), (7, 8), (8, 9), (9, 10.01)]
+        bins = [sum(1 for v in sc if a <= v < b) for a, b in edges]
+        spec = jload(e["spec"], {})
+        nq = sum(sum(v.values()) for v in spec.get("cmatrix", {}).values()) or sum(spec.get("matrix", {}).values()) or len(jload(e["question_ids"]))
+        bd = an.breakdown(c["id"], exam_id=sel["id"])
+        names = an.chapter_names(c["id"])
+        qch = {r["id"]: r["chapter_id"] for r in db.execute("SELECT id, chapter_id FROM questions WHERE course_id = ?", (c["id"],))}
+        pos = {r["id"]: r["position"] for r in db.execute("SELECT id, position FROM chapters WHERE course_id = ?", (c["id"],))}
+        hard = an.hard_questions(bd["rows"], 5)
+        stem_ch = {}
+        for r in bd["rows"]:
+            stem_ch.setdefault(r["stem"], r["chapter_id"])
+        for h in hard:
+            chid = stem_ch.get(h["stem"])
+            h["ch"] = f"Ch.{pos[chid]}" if chid in pos else ""
+        durs = [r["d"] for r in rows if r["d"] and r["d"] > 0]
+        ex = dict(sel=sel, e=e, n=k, avg=sel["avg"], median=median, hi=sel["hi"], lo=sel["lo"], nq=nq,
+                  dur=round(sum(durs) / len(durs) / 60) if durs else None, bins=list(zip(["0–2", "2–4", "4–5", "5–6", "6–7", "7–8", "8–9", "9–10"], bins)),
+                  levels=bd["levels"], hard=hard)
+    return render_template("t_results.html", students=students, exams=exams, cols=cols, stats=stats, ex=ex,
+                           tab="de" if request.args.get("de") or request.args.get("tab") == "de" else "lop")
 
 
 @app.route("/gv/ket-qua.csv", endpoint="t_results_csv")
@@ -895,11 +1123,41 @@ def t_results_csv():
     c = current_course()
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["Mã SV", "Họ tên", "Tên đăng nhập", "Số lượt làm bài", "Số bài kiểm tra", "Điểm TB (thang 10)", "Tiến bộ", "Hoàn thành học liệu"])
+    w.writerow(["Mã SV", "Họ tên", "Lớp", "Tên đăng nhập", "Số lượt làm bài", "Số bài kiểm tra", "Điểm TB (thang 10)", "Tiến bộ", "Hoàn thành học liệu"])
     for s in an.student_overview(c["id"]):
-        w.writerow([s["code"] or "", s["name"], s["username"], s["n"], s["n_exam"], f"{s['avg']:.2f}" if s["avg"] is not None else "",
+        w.writerow([s["code"] or "", s["name"], s["class_name"], s["username"], s["n"], s["n_exam"], f"{s['avg']:.2f}" if s["avg"] is not None else "",
                     f"{s['trend']:+.2f}" if s["trend"] is not None else "", f"{s['done']}/{s['total_mat']}"])
     return send_file(io.BytesIO(("﻿" + buf.getvalue()).encode("utf-8")), as_attachment=True, download_name=f"ket-qua-{c['code']}.csv", mimetype="text/csv")
+
+
+@app.route("/gv/ket-qua/lop", methods=["POST"], endpoint="t_student_class")
+@login_required(T)
+def t_student_class():
+    """Set the class of one student, or of many at once from a pasted list of student codes / usernames."""
+    db, c, f = get_db(), current_course(), request.form
+    cls = " ".join(f.get("class_name", "").split())[:60]
+    enrolled = {r["id"]: r for r in db.execute("""SELECT u.id, u.student_code, u.username, u.full_name FROM users u
+                                                   JOIN enrollments e ON e.student_id = u.id WHERE e.course_id = ?""", (c["id"],))}
+    if f.get("sid"):
+        sid = f.get("sid", type=int)
+        if sid not in enrolled:
+            abort(404)
+        db.execute("UPDATE users SET class_name = ? WHERE id = ?", (cls, sid))
+        db.commit()
+        flash(f"Đã cập nhật lớp của {enrolled[sid]['full_name']}.")
+    else:
+        keys = {k.strip().lower() for k in re.split(r"[\s,;]+", f.get("codes", "")) if k.strip()}
+        hit = [sid for sid, u in enrolled.items() if (u["student_code"] or "").lower() in keys or u["username"].lower() in keys]
+        if not cls or not keys:
+            flash("Cần nhập tên lớp và danh sách mã sinh viên.")
+        else:
+            db.executemany("UPDATE users SET class_name = ? WHERE id = ?", [(cls, sid) for sid in hit])
+            db.commit()
+            found = {(enrolled[s]["student_code"] or "").lower() for s in hit} | {enrolled[s]["username"].lower() for s in hit}
+            miss = sorted(k for k in keys if k not in found)
+            flash(f"Đã gán lớp {cls} cho {len(hit)} sinh viên." + (f" Không tìm thấy trong học phần: {', '.join(miss[:15])}{'…' if len(miss) > 15 else ''}." if miss else ""))
+    back = f.get("back", "")
+    return redirect(back if back.startswith("/gv/") else url_for("t_results"))
 
 
 @app.route("/gv/ket-qua/sv/<int:sid>/mat-khau", methods=["POST"], endpoint="t_student_password")
@@ -921,7 +1179,8 @@ def t_student_password(sid):
         db.commit()
         core._FAILS.pop(st["username"], None)  # lift any temporary lock from failed attempts
         flash(f"Đã đặt lại mật khẩu cho {st['full_name']} (tên đăng nhập: {st['username']}).")
-    return redirect(url_for("t_student", sid=sid))
+    back = request.form.get("back", "")
+    return redirect(back if back.startswith("/gv/") else url_for("t_student", sid=sid))
 
 
 @app.route("/gv/ket-qua/sv/<int:sid>", endpoint="t_student")
@@ -934,23 +1193,120 @@ def t_student(sid):
     attempts = db.execute("SELECT * FROM attempts WHERE course_id = ? AND student_id = ? AND submitted_at IS NOT NULL ORDER BY submitted_at DESC", (c["id"], sid)).fetchall()
     chats = db.execute("SELECT * FROM chat_messages WHERE course_id = ? AND student_id = ? AND role = 'user' ORDER BY created_at DESC LIMIT 30", (c["id"], sid)).fetchall()
     bd = an.breakdown(c["id"], student_id=sid)
+    if request.args.get("panel"):
+        joined = db.execute("SELECT joined_at FROM enrollments WHERE course_id = ? AND student_id = ?", (c["id"], sid)).fetchone()[0]
+        last = max([a["submitted_at"] for a in attempts] + [ch["created_at"] for ch in chats] + [joined])
+        n_chats = db.execute("SELECT COUNT(*) FROM chat_messages WHERE course_id = ? AND student_id = ? AND role = 'user'", (c["id"], sid)).fetchone()[0]
+        return render_template("_student_panel.html", st=st, attempts=attempts, chats=chats[:10], n_chats=n_chats, bd=bd,
+                               series=an.progress_series(c["id"], sid), completion=an.completion(c["id"], sid),
+                               lessons=an.lesson_completion(c["id"], sid), errors=an.common_errors(bd["rows"], 6), joined=joined, last=last,
+                               modes={k: v[0] for k, v in ai.MODES.items()})
     return render_template("t_student.html", st=st, attempts=attempts, chats=chats, bd=bd, series=an.progress_series(c["id"], sid),
                            completion=an.completion(c["id"], sid), lessons=an.lesson_completion(c["id"], sid), errors=an.common_errors(bd["rows"], 10))
 
 
 # ---------------- 6. error analysis ----------------
 
+def question_labels(course_id):
+    """Question codes like C3.01 (chapter position . order within the chapter)."""
+    labels, seq = {}, {}
+    for r in get_db().execute("""SELECT q.id, ch.position AS pos FROM questions q LEFT JOIN chapters ch ON ch.id = q.chapter_id
+                                 WHERE q.course_id = ? ORDER BY ch.position IS NULL, ch.position, q.id""", (course_id,)):
+        key = r["pos"] if r["pos"] is not None else 0
+        seq[key] = seq.get(key, 0) + 1
+        labels[r["id"]] = f"C{key}.{seq[key]:02d}"
+    return labels
+
+
+def analysis_data(c, args):
+    db = get_db()
+    exams = db.execute("""SELECT e.id, e.title, COUNT(a.id) AS n FROM exams e LEFT JOIN attempts a ON a.exam_id = e.id AND a.submitted_at IS NOT NULL
+                          WHERE e.course_id = ? GROUP BY e.id ORDER BY e.created_at DESC""", (c["id"],)).fetchall()
+    de = args.get("de", "")
+    if de == "":  # default: the latest exam that has submissions
+        ex = next((e["id"] for e in exams if e["n"]), None)
+    else:
+        ex = int(de) if de.isdigit() else None
+    ch = args.get("chuong", type=int)
+    skill = {"kt": "Kiến thức", "kn": "Kỹ năng"}.get(args.get("loai", ""))
+    bd = an.breakdown(c["id"], chapter_id=ch, exam_id=ex, skill=skill)
+    rows = bd["rows"]
+    enrolled = db.execute("SELECT COUNT(*) FROM enrollments WHERE course_id = ?", (c["id"],)).fetchone()[0]
+    students = len({r["student_id"] for r in rows})
+    errors = an.common_errors(rows, 40)
+    hard = an.hard_questions(rows, 8)
+    pos = {r["id"]: r["position"] for r in db.execute("SELECT id, position FROM chapters WHERE course_id = ?", (c["id"],))}
+    labels = question_labels(c["id"])
+    for h in hard:
+        h["label"] = labels.get(h["qid"], "")
+        h["ch"] = f"Ch.{pos[h['chapter_id']]}" if h["chapter_id"] in pos else ""
+    by_q = {}
+    for r in rows:
+        a = by_q.setdefault(r["question_id"], [0, 0])
+        a[0] += 1
+        a[1] += 0 if r["correct"] else 1
+    correct = sum(1 for r in rows if r["correct"])
+    rate = correct / len(rows) if rows else None
+    delta = None
+    if ex and rows:  # compare with practice attempts (no exam) on the same filters
+        prac = [r for r in an.breakdown(c["id"], chapter_id=ch, skill=skill)["rows"] if r["exam_id"] is None]
+        if prac:
+            delta = rate - sum(1 for r in prac if r["correct"]) / len(prac)
+    comp_ch = {}
+    for r in rows:
+        comp_ch.setdefault(r["component"] or r["topic"] or "Chưa phân loại", r["chapter_id"])
+    weak = []
+    for cp in sorted(bd["components"], key=lambda o: o["correct_rate"])[:8]:
+        chid = comp_ch.get(cp["name"])
+        weak.append(dict(cp, ch=f"Ch.{pos[chid]}" if chid in pos else ""))
+    groups = []
+    for cp in sorted(bd["components"], key=lambda o: -o["wrong"])[:6]:
+        if not cp["wrong"]:
+            continue
+        errs = [e for e in errors if e["component"] == cp["name"] and e["error"] not in ("Chọn sai (chưa gắn mô tả lỗi)",)]
+        groups.append(dict(name=cp["name"], skill=cp.get("skill_type") or "Kiến thức", wrong=cp["wrong"], errs=errs[:3]))
+    stats = dict(attempts=len({r["attempt_id"] for r in rows}), students=students, enrolled=enrolled,
+                 hard40=sum(1 for v in by_q.values() if v[1] / v[0] > 0.4), n_q=len(by_q),
+                 weak=sum(1 for cp in bd["components"] if cp["correct_rate"] < 0.6), rate=rate, delta=delta)
+    return dict(bd=bd, exams=exams, sel_ex=ex, sel_ch=ch, de=de, loai=args.get("loai", ""), errors=errors, hard=hard, weak=weak, groups=groups,
+                stats=stats, sel_title=next((e["title"] for e in exams if e["id"] == ex), None))
+
+
 @app.route("/gv/phan-tich", endpoint="t_analysis")
 @login_required(T)
 def t_analysis():
     db, c = get_db(), current_course()
-    ch, ex = request.args.get("chuong", type=int), request.args.get("de", type=int)
-    bd = an.breakdown(c["id"], chapter_id=ch, exam_id=ex)
-    errors = an.common_errors(bd["rows"])
+    d = analysis_data(c, request.args)
     last = db.execute("SELECT * FROM analyses WHERE course_id = ? ORDER BY created_at DESC LIMIT 1", (c["id"],)).fetchone()
-    exams = db.execute("SELECT id, title FROM exams WHERE course_id = ? ORDER BY created_at DESC", (c["id"],)).fetchall()
-    return render_template("t_analysis.html", bd=bd, errors=errors, by_comp=an.errors_by_component(errors), hard=an.hard_questions(bd["rows"]),
-                           last=last, exams=exams, sel_ch=ch, sel_ex=ex)
+    return render_template("t_analysis.html", last=last, now_ts=now(), **d)
+
+
+@app.route("/gv/phan-tich.csv", endpoint="t_analysis_csv")
+@login_required(T)
+def t_analysis_csv():
+    c = current_course()
+    d = analysis_data(c, request.args)
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    st = d["stats"]
+    w.writerow([f"Phân tích lỗi – {c['code']} {c['name']}", d["sel_title"] or "Mọi bài làm"])
+    w.writerow(["Bài nộp được phân tích", st["attempts"], "Sinh viên", f"{st['students']}/{st['enrolled']}",
+                "Tỉ lệ đúng trung bình", f"{100 * st['rate']:.0f}%" if st["rate"] is not None else ""])
+    w.writerow([])
+    w.writerow(["CÂU HỎI HAY SAI", "Mức độ", "Chương", "Tỉ lệ sai", "Phương án nhiễu chọn nhiều nhất", "Lý do nhầm"])
+    for h in d["hard"]:
+        top = h["picks"][0] if h["picks"] else ("", "", 0)
+        w.writerow([f"{h['label']} {h['stem']}", h["level"], h["ch"], f"{100 * h['rate']:.0f}%", top[0], top[1]])
+    w.writerow([])
+    w.writerow(["KIẾN THỨC / KỸ NĂNG", "Loại", "Tỉ lệ đúng", "Số lượt trả lời"])
+    for cp in sorted(d["bd"]["components"], key=lambda o: o["correct_rate"]):
+        w.writerow([cp["name"], cp.get("skill_type", ""), f"{100 * cp['correct_rate']:.0f}%", cp["total"]])
+    w.writerow([])
+    w.writerow(["LỖI CHUNG", "Thành phần", "Số sinh viên", "Số lượt"])
+    for e in d["errors"]:
+        w.writerow([e["error"], e["component"], e["students"], e["n"]])
+    return send_file(io.BytesIO(("\ufeff" + buf.getvalue()).encode("utf-8")), as_attachment=True,
+                     download_name=f"phan-tich-loi-{c['code']}.csv", mimetype="text/csv")
 
 
 @app.route("/api/ai/phan-tich", methods=["POST"], endpoint="api_analysis")
@@ -960,7 +1316,8 @@ def api_analysis():
         return r
     db, c = get_db(), current_course()
     ch, ex = request.form.get("chuong", type=int), request.form.get("de", type=int)
-    bd = an.breakdown(c["id"], chapter_id=ch, exam_id=ex)
+    skill = {"kt": "Kiến thức", "kn": "Kỹ năng"}.get(request.form.get("loai", ""))
+    bd = an.breakdown(c["id"], chapter_id=ch, exam_id=ex, skill=skill)
     rows = bd["rows"]
     scope = "toàn học phần"
     if ch:

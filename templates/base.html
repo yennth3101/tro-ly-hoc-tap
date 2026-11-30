@@ -5,73 +5,136 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="csrf" content="{{ csrf }}">
 <title>{% block title %}Trợ lý Học tập{% endblock %}</title>
+<script>try{var t=localStorage.getItem('tlht-theme');if(t)document.documentElement.setAttribute('data-theme',t)}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Lexend:wght@500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=4">
-<link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}?v=4">
-<script src="{{ url_for('static', filename='app.js') }}" defer></script>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v=5">
+<link rel="stylesheet" href="{{ url_for('static', filename='theme.css') }}?v=8">
+<script src="{{ url_for('static', filename='app.js') }}?v=9" defer></script>
 </head>
 <body>
 {% from "_icons.html" import icon %}
-{% macro nav(eps, label, ic, badge=0) %}{% set eps = eps if eps is not string else [eps] %}<a class="nv {{ 'on' if request.endpoint in eps }}" href="{{ url_for(eps[0]) }}" {{ 'aria-current=page' if request.endpoint in eps }}>{{ icon(ic) }}<span>{{ label }}</span>{% if badge %}<em class="badge">{{ badge }}</em>{% endif %}</a>{% endmacro %}
-{% macro group(label, ic, eps, badge=0) %}<details class="grp" {{ 'open' if request.endpoint in eps }}><summary class="nv gh {{ 'cur' if request.endpoint in eps }}">{{ icon(ic) }}<span>{{ label }}</span>{% if badge %}<em class="badge">{{ badge }}</em>{% endif %}<svg class="chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></summary><div class="sub">{{ caller() }}</div></details>{% endmacro %}
 {% if me %}
+{# navigation: (endpoints, label, icon, badge, hot) ; a string item is a group heading #}
+{% if me.role == 'teacher' and not preview %}
+  {% set items = [] %}
+  {% if is_admin %}
+    {% set items = items + ['Quản trị',
+      (['courses'], 'Học phần', 'layers', 0, false),
+      (['t_teachers'], 'Tài khoản giảng viên', 'users', 0, false),
+      (['t_assign'], 'Phân công giảng dạy', 'grid', 0, false)] %}
+  {% endif %}
+  {% set items = items + ['Học phần',
+      (['home'], 'Tổng quan', 'home', 0, false),
+      (['t_structure'], 'Cấu trúc học phần', 'book', 0, false),
+      (['t_materials', 't_material_edit'], 'Học liệu', 'folder', 0, false),
+      (['t_lectures', 't_lecture_edit'], 'Soạn bài giảng', 'present', 0, false),
+      (['t_export', 't_templates'], 'Xuất theo mẫu', 'file', 0, false),
+      'Đánh giá',
+      (['t_questions', 't_question_edit'], 'Ngân hàng câu hỏi', 'help', nav_pending, true),
+      (['t_exams', 't_exam', 't_exam_new'], 'Đề kiểm tra', 'clipboard', 0, false),
+      (['t_results', 't_student'], 'Kết quả học tập', 'bars', 0, false),
+      (['t_analysis'], 'Phân tích lỗi', 'target', 0, false)] %}
+  {% if not is_admin %}{% set items = items + ['Tài khoản', (['courses'], 'Học phần của tôi', 'layers', 0, false)] %}{% endif %}
+{% else %}
+  {% set items = ['Học tập',
+      (['home'], 'Trang chủ', 'home', 0, false),
+      (['s_library', 's_read', 's_lecture'], 'Tài liệu & bài giảng', 'book', 0, false),
+      (['s_chat', 's_chat_open'], 'Trợ lý AI', 'bot', 0, false),
+      (['s_quiz', 's_attempt'], 'Làm bài', 'clipboard', nav_open_exams, false),
+      (['s_results'], 'Tiến trình học tập', 'trend', 0, false),
+      'Tài khoản',
+      (['courses'], 'Tham gia học phần', 'layers', 0, false)] %}
+  {% if preview %}{% set items = items[:-2] %}{% endif %}
+{% endif %}
+{% set ns = namespace(title='') %}
+{% for it in items %}{% if it is not string and request.endpoint in it[0] %}{% set ns.title = it[1] %}{% endif %}{% endfor %}
+{% if not ns.title %}{% set ns.title = {'account': 'Tài khoản', 's_read': 'Tài liệu', 's_lecture': 'Bài giảng'}.get(request.endpoint, '') %}{% endif %}
+{% set role_label = 'Đang xem như sinh viên' if preview else 'Quản trị viên' if is_admin else ('Giảng viên' if me.role == 'teacher' else 'Sinh viên' ~ (' · ' ~ me.student_code if me.student_code else '')) %}
+{% set initials = (me.full_name.split()[-2][:1] ~ me.full_name.split()[-1][:1]) if me.full_name.split()|length > 1 else me.full_name[:2] %}
 <div class="app">
-  <aside class="side">
-    <a class="logo" href="{{ url_for('home') }}"><span class="logo-mark">{{ icon('cap', 20) }}</span><span><b>Trợ lý Học tập</b><small>tích hợp AI</small></span></a>
+  <aside class="sidebar" id="sidebar" aria-label="Điều hướng chính">
+    <a class="brand" href="{{ url_for('home') }}"><span class="brand-mark">{{ icon('cap', 20) }}</span><span class="brand-name">Trợ lý Học tập<small>{{ role_label }}</small></span></a>
     {% if my_courses %}
-    <form class="course-pick" method="post" action="{{ url_for('courses') }}">
-      <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="switch"><input type="hidden" name="back" value="{{ request.path }}">
-      <label for="course-sel">Học phần</label>
-      <select id="course-sel" name="course_id" onchange="this.form.submit()">
-        {% for c in my_courses %}<option value="{{ c.id }}" {{ 'selected' if course and c.id == course.id }}>{{ c.code }} · {{ c.name }}</option>{% endfor %}
-      </select>
-    </form>
+    <details class="course-switch">
+      <summary class="course-switch-btn">
+        <span class="cs-ico">{{ icon('book', 16) }}</span>
+        <span><span class="cs-code">{{ course.code if course }}{{ (' · ' ~ course.term ~ ' ' ~ course.school_year) if course and course.school_year }}</span><span class="name">{{ course.name if course else 'Chọn học phần' }}</span></span>
+        {{ icon('chevdown', 16) }}
+      </summary>
+      <div class="cs-menu">
+        <div class="menu-label">{{ 'Học phần đã tham gia' if me.role == 'student' else ('Tất cả học phần' if is_admin else 'Học phần được phân công') }}</div>
+        {% for c in my_courses %}
+        <form method="post" action="{{ url_for('courses') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="switch"><input type="hidden" name="back" value="{{ request.path }}"><input type="hidden" name="course_id" value="{{ c.id }}">
+          <button class="{{ 'on' if course and c.id == course.id }}">{% if course and c.id == course.id %}{{ icon('check', 15) }}{% else %}<span style="width:15px;flex:none"></span>{% endif %}<span><b>{{ c.name }}</b><small>{{ c.code }}{{ (' · ' ~ c.term ~ ' ' ~ c.school_year) if c.school_year }}</small></span></button></form>
+        {% endfor %}
+        {% if me.role == 'student' %}<hr><a href="{{ url_for('courses') }}">{{ icon('layers', 15) }} Tham gia học phần mới</a>{% endif %}
+      </div>
+    </details>
     {% endif %}
-    <nav class="menu" aria-label="Chức năng">
-      {{ nav('home', 'Tổng quan', 'home') }}
-      {% if me.role == 'teacher' %}
-      {% call group('Chuẩn bị bài giảng', 'pen', ['t_materials', 't_material_edit', 't_structure', 't_lectures', 't_lecture_edit', 't_export', 't_templates']) %}
-      {{ nav(['t_materials', 't_material_edit', 't_structure'], 'Học liệu', 'folder') }}
-      {{ nav(['t_lectures', 't_lecture_edit'], 'Bài giảng', 'book') }}
-      {{ nav(['t_export', 't_templates'], 'Xuất theo mẫu', 'file') }}
-      {% endcall %}
-      {% call group('Đánh giá', 'check', ['t_questions', 't_question_edit', 't_exams', 't_exam', 't_exam_new'], nav_pending) %}
-      {{ nav(['t_questions', 't_question_edit'], 'Câu hỏi', 'list', nav_pending) }}
-      {{ nav(['t_exams', 't_exam', 't_exam_new'], 'Đề kiểm tra', 'quiz') }}
-      {% endcall %}
-      {% call group('Theo dõi', 'chart', ['t_results', 't_student', 't_analysis']) %}
-      {{ nav(['t_results', 't_student'], 'Kết quả học tập', 'trend') }}
-      {{ nav('t_analysis', 'Phân tích lỗi', 'alert') }}
-      {% endcall %}
-      {% call group('Xem như sinh viên', 'user', ['s_library', 's_read', 's_lecture', 's_chat', 's_quiz', 's_attempt']) %}
-      {{ nav(['s_library', 's_read', 's_lecture'], 'Tài liệu', 'book') }}
-      {{ nav('s_chat', 'Trợ lý AI', 'chat') }}
-      {{ nav(['s_quiz', 's_attempt'], 'Làm bài', 'quiz') }}
-      {% endcall %}
-      {% else %}
-      {{ nav(['s_library', 's_read', 's_lecture'], 'Tài liệu', 'book') }}
-      {{ nav('s_chat', 'Trợ lý AI', 'chat') }}
-      {{ nav(['s_quiz', 's_attempt'], 'Làm bài', 'quiz') }}
-      {{ nav('s_results', 'Tiến trình', 'trend') }}
-      {% endif %}
-      <div class="mh"></div>
-      {{ nav('courses', 'Học phần' if me.role == 'teacher' else 'Tham gia học phần', 'layers') }}
-      {% if is_admin %}{{ nav('t_teachers', 'Tài khoản giảng viên', 'users') }}{{ nav('t_assign', 'Phân công giảng dạy', 'check') }}{% endif %}
+    <nav class="nav" aria-label="Chức năng">
+      {% for it in items %}
+        {% if it is string %}<div class="nav-group">{{ it }}</div>
+        {% else %}{% set on = request.endpoint in it[0] %}
+        <a href="{{ url_for(it[0][0]) }}" class="{{ 'active' if on }}" {{ 'aria-current=page' if on }}>{{ icon(it[2]) }}<span>{{ it[1] }}</span>{% if it[3] %}<span class="count {{ 'hot' if it[4] }}">{{ it[3] }}</span>{% endif %}</a>
+        {% endif %}
+      {% endfor %}
     </nav>
-    <div class="side-foot">
-      <a class="me" href="{{ url_for('account') }}">{{ icon('user') }}<span><b>{{ me.full_name }}</b><small>{{ 'Giảng viên' if me.role == 'teacher' else 'Sinh viên' }}</small></span></a>
-      <span class="ai-pill {{ 'on' if ai_ok else 'off' }}" title="{{ 'Trợ lý AI đang hoạt động' if ai_ok else 'Chưa cấu hình khoá API' }}">AI {{ 'bật' if ai_ok else 'tắt' }}</span>
-      <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="icon-btn" title="Đăng xuất" aria-label="Đăng xuất">{{ icon('logout') }}</button></form>
+    <div class="sidebar-foot">
+      {% if preview %}<a class="btn btn-block pri" href="{{ url_for('student_view', thoat=1) }}">{{ icon('logout') }} Thoát chế độ sinh viên</a>
+      {% elif me.role == 'teacher' %}<a class="btn btn-block" href="{{ url_for('student_view') }}">{{ icon('eye') }} Xem như sinh viên</a>
+      {% else %}<div class="callout small">{{ icon('phone') }}<span>Dùng tốt trên điện thoại, có thể thêm vào màn hình chính để mở nhanh.</span></div>{% endif %}
     </div>
   </aside>
-  <main class="content">
-    {% for m in get_flashed_messages() %}<div class="flash" role="status">{{ m }}</div>{% endfor %}
-    {% block main %}{% endblock %}
-  </main>
+  <div class="scrim" id="scrim"></div>
+  <div class="main">
+    <header class="topbar">
+      <button class="btn btn-icon btn-ghost menu-btn" id="menuBtn" type="button" aria-label="Mở menu">{{ icon('menu') }}</button>
+      <div class="crumbs"><span class="hide-sm">{{ (course.name if course else 'Trợ lý Học tập') if request.endpoint not in ['t_teachers', 't_assign'] else 'Quản trị' }}</span>{% if ns.title %}<span class="hide-sm">{{ icon('chevright', 14) }}</span><b>{{ ns.title }}</b>{% endif %}</div>
+      <div class="spacer"></div>
+      <span class="ai-tag {{ 'on' if ai_ok else 'off' }}" title="{{ 'Trợ lý AI đang hoạt động' if ai_ok else 'Chưa cấu hình khoá API' }}">{{ icon('spark', 14) }}AI {{ 'bật' if ai_ok else 'tắt' }}</span>
+      <button class="btn btn-icon btn-ghost" id="themeBtn" type="button" aria-label="Đổi giao diện sáng/tối"><span class="th-moon">{{ icon('moon') }}</span><span class="th-sun">{{ icon('sun') }}</span></button>
+      <details class="dropdown acct">
+        <summary class="btn btn-ghost" aria-label="Tài khoản"><span class="avatar sm">{{ initials|upper }}</span></summary>
+        <div class="menu">
+          <div class="menu-who"><b>{{ me.full_name }}</b><small>{{ role_label }} · {{ me.username }}</small></div><hr>
+          <a href="{{ url_for('account') }}">{{ icon('key', 15) }} Đổi mật khẩu</a>
+          <form method="post" action="{{ url_for('logout') }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button>{{ icon('logout', 15) }} Đăng xuất</button></form>
+        </div>
+      </details>
+    </header>
+    <main class="content">
+      {% if preview %}<div class="preview-bar" role="status">{{ icon('eye', 18) }}<span><b>Bạn đang xem học phần như sinh viên.</b> Các trang hiển thị đúng như sinh viên thấy. Lưu ý: bài bạn làm thử ở đây vẫn được lưu và có thể hiện trong thống kê của lớp.</span><a class="btn sm" href="{{ url_for('student_view', thoat=1) }}">Thoát</a></div>{% endif %}
+      {% if me.role == 'student' and not me.class_name and request.endpoint != 'account' %}
+      <form class="class-ask" method="post" action="{{ url_for('account') }}">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="profile"><input type="hidden" name="full_name" value="{{ me.full_name }}">
+        <input type="hidden" name="next" value="{{ request.full_path if request.method == 'GET' else url_for('home') }}">
+        <span>{{ icon('user', 18) }} <b>Bổ sung tên lớp của bạn</b> để giảng viên theo dõi kết quả theo lớp.</span>
+        <input name="class_name" maxlength="60" required placeholder="Tên lớp" aria-label="Tên lớp"><button class="btn sm pri">Lưu</button>
+      </form>{% endif %}
+      {% for m in get_flashed_messages() %}<div class="flash" role="status">{{ m }}</div>{% endfor %}
+      {% block main %}{% endblock %}
+    </main>
+  </div>
 </div>
 {% else %}
-<div class="auth">{% for m in get_flashed_messages() %}<div class="flash" role="status">{{ m }}</div>{% endfor %}{% block auth %}{% endblock %}</div>
+<div class="auth-split">
+  <section class="auth-art">
+    <div class="auth-brand"><span class="brand-mark dark">{{ icon('cap', 20) }}</span><span class="brand-name">Trợ lý Học tập<small>Hệ thống hỗ trợ dạy và học tích hợp AI</small></span></div>
+    <div class="auth-pitch">
+      <h1>Học đúng tài liệu của lớp, hỏi AI bất cứ lúc nào.</h1>
+      <p>Trợ lý chỉ trả lời dựa trên học liệu giảng viên tải lên và luôn ghi nguồn đoạn tài liệu.</p>
+    </div>
+    <div class="auth-foot">© {{ 2026 }} · Trợ lý Học tập</div>
+  </section>
+  <section class="auth-form">
+    <div class="auth-card">
+      <div class="row between" style="justify-content:flex-end"><button class="btn btn-icon btn-ghost" id="themeBtn" type="button" aria-label="Đổi giao diện sáng/tối"><span class="th-moon">{{ icon('moon') }}</span><span class="th-sun">{{ icon('sun') }}</span></button></div>
+      {% for m in get_flashed_messages() %}<div class="flash" role="status">{{ m }}</div>{% endfor %}
+      {% block auth %}{% endblock %}
+    </div>
+  </section>
+</div>
 {% endif %}
 {% block scripts %}{% endblock %}
 </body>

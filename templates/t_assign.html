@@ -34,7 +34,7 @@
     {% for c in courses %}{% set sel = assigned.get(c.id, ()) %}
     <div class="at-row {{ 'empty-row' if not sel }} {{ 'hl' if hl == c.id }}" id="c{{ c.id }}">
       <input type="hidden" name="course_ids" value="{{ c.id }}">
-      <span><b>{{ c.code }} – {{ c.name }}</b><small class="meta">{{ (c.school_year ~ ' · ' ~ c.term) if c.school_year else 'chưa có năm học' }}</small></span>
+      <span><b>{{ c.code }} – {{ c.name }}</b>{% if c.school_year %}<small class="meta">{{ c.school_year }} · {{ c.term }}</small>{% else %}<small><span class="chip s">Chưa có năm học</span> <a href="{{ url_for('courses') }}">Bổ sung</a></small>{% endif %}</span>
       <span>{% set items = [] %}{% for t in teachers %}{% set _ = items.append((t.id, t.full_name, t.username)) %}{% endfor %}
         {{ multi_pick('t_' ~ c.id, items, 'Chưa có giảng viên — bấm để chọn', 'pick-' ~ c.id, 'Chưa có tài khoản giảng viên nào.', sel) }}</span>
       <span class="num">{{ c.n_students }}</span>
@@ -46,14 +46,19 @@
   {% if not teachers %}<p class="meta small">Chưa có tài khoản giảng viên. <a href="{{ url_for('t_teachers') }}">Tạo tài khoản giảng viên</a></p>{% endif %}
 </form>
 {% else %}
-<div class="panel">
-  <div class="card-h"><h3>Khối lượng theo giảng viên · {{ (year if year != 'none' else 'chưa có năm học') if year else 'mọi năm học' }}{{ ' · ' ~ term if term and year != 'none' }}</h3></div>
-  {% if by_teacher %}<div class="list scroll-list">{% for t, cs in by_teacher %}
-    <div class="item"><div class="body"><b>{{ t.full_name }}</b> <span class="meta small">{{ t.username }}</span> <span class="chip {{ 't' if cs else 'off' }}">{{ cs|length }} học phần</span>
-      <div class="small">{% for c in cs %}<span class="chip">{{ c.code }} – {{ c.name }}</span> {% else %}<span class="meta">Không phụ trách học phần nào trong kỳ này.</span>{% endfor %}</div></div></div>
-  {% endfor %}</div>
-  {% else %}<div class="empty">Chưa có tài khoản giảng viên. <a href="{{ url_for('t_teachers') }}">Tạo tài khoản giảng viên</a></div>{% endif %}
-  <p class="meta small">Để thay đổi phân công, chuyển sang tab Theo học phần.</p>
+{% set colors = ['#0E78BE', '#5B47E0', '#15803D', '#B45309', '#C62828', '#0B6CAD'] %}
+{% set maxn = [by_teacher|map(attribute=1)|map('length')|max if by_teacher else 0, 4]|max %}
+<div class="pgx">
+  <section class="card">
+    <div class="card-head"><div><h2>Khối lượng học phần {{ (term ~ ' ' ~ year) if year and term and year != 'none' else (year if year and year != 'none' else 'mọi năm học') }}</h2><p>Số học phần mỗi giảng viên phụ trách trong kỳ</p></div></div>
+    {% if by_teacher %}<ul class="list">{% for t, cs in by_teacher %}{% set p = t.full_name.split() %}
+      <li><span class="avatar" style="background:{{ colors[t.id % 6] }}">{{ ((p[-2][:1] if p|length > 1 else '') ~ p[-1][:1])|upper }}</span>
+        <div class="grow"><div class="t">{{ t.full_name }}</div><div class="s">{% for c in cs %}{{ c.code }}{{ ' · ' if not loop.last }}{% else %}Chưa có học phần{% endfor %}</div></div>
+        <div class="load"><div class="progress {{ 'amber' if cs|length > 3 }}"><span style="width:{{ (100 * cs|length / maxn)|round|int }}%"></span></div><b>{{ cs|length }}</b></div></li>
+    {% endfor %}</ul>
+    {% else %}<div class="empty">Chưa có tài khoản giảng viên. <a href="{{ url_for('t_teachers') }}">Tạo tài khoản giảng viên</a></div>{% endif %}
+  </section>
+  <p class="subtle mt-12">Để thay đổi phân công, chuyển sang tab Theo học phần.</p>
 </div>
 {% endif %}
 {% endblock %}

@@ -1,6 +1,6 @@
 # Hệ thống Trợ lý Học tập
 
-Ứng dụng web tích hợp AI (Claude) hỗ trợ dạy và học ở bậc đại học. Công nghệ: Python 3.10+, Flask, SQLite, Claude API (`claude-opus-5-5`), máy chủ Waitress.
+Ứng dụng web tích hợp AI (Claude) hỗ trợ dạy và học ở bậc đại học. Công nghệ: Python 3.10+, Flask, SQLite, Claude API (`claude-sonnet-5-5`), máy chủ Waitress.
 
 ## Chức năng
 
@@ -131,7 +131,7 @@ Cách khác, nếu trường có máy chủ: chạy `python app.py run` với bi
 ## 5. Sao lưu và chi phí
 
 - **Sao lưu:** dữ liệu nằm trong thư mục `instance/`, gồm `trolyhoctap.db` và `uploads/` chứa tệp gốc và mẫu. Định kỳ chép cả thư mục này.
-- **Chi phí AI:** tính theo lượng chữ (`claude-opus-5-5`: 4 USD / 1 triệu token đầu vào, 20 USD / 1 triệu token đầu ra).
+- **Chi phí AI:** tính theo lượng chữ (`claude-sonnet-5-5`: 2 USD / 1 triệu token đầu vào, 10 USD / 1 triệu token đầu ra).
   - Khi soạn bài giảng, tài liệu nguồn được lưu đệm (prompt caching) giữa các phần nên chỉ tốn nhiều ở lần đầu.
   - Có thể đặt giới hạn chi tiêu hằng tháng trong Anthropic Console.
 - **Khi không có khoá API:** hệ thống vẫn chạy. Trợ lý trả về đoạn tài liệu liên quan, và xuất PowerPoint dựng slide theo tiêu đề của bài giảng.

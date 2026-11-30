@@ -56,9 +56,20 @@ document.addEventListener("submit", e => {
 document.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".msel").forEach(box => {
     const text = box.querySelector(".msel-text"), q = box.querySelector(".msel-q");
+    // every chosen item is shown as a chip (the box grows onto more lines); × on a chip unticks it
     const upd = () => {
-      const chosen = [...box.querySelectorAll("input[type=checkbox]:checked")].map(c => c.dataset.label);
-      text.textContent = chosen.length ? (chosen.length <= 2 ? chosen.join(", ") : `Đã chọn ${chosen.length}: ${chosen.slice(0, 2).join(", ")}…`) : box.dataset.placeholder;
+      const chosen = [...box.querySelectorAll("input[type=checkbox]:checked")];
+      text.replaceChildren();
+      if (!chosen.length) text.textContent = box.dataset.placeholder;
+      chosen.forEach(c => {
+        const chip = document.createElement("span"); chip.className = "msel-chip";
+        chip.append(document.createTextNode(c.dataset.label));
+        const x = document.createElement("button"); x.type = "button"; x.textContent = "×";
+        x.setAttribute("aria-label", "Bỏ chọn " + c.dataset.label);
+        x.addEventListener("click", e => { e.preventDefault(); e.stopPropagation(); c.checked = false; c.dispatchEvent(new Event("change", { bubbles: true })); });
+        chip.append(x); text.append(chip);
+      });
+      const n = box.querySelector(".msel-count"); if (n) n.textContent = chosen.length ? chosen.length + " người" : "";
       box.classList.toggle("has", chosen.length > 0);
     };
     box.addEventListener("change", upd);
@@ -73,3 +84,88 @@ document.addEventListener("DOMContentLoaded", () => {
     document.querySelectorAll(".msel[open]").forEach(b => { if (!b.contains(e.target)) b.open = false; });
   });
 });
+
+// App shell: light/dark toggle, mobile sidebar, close dropdowns (course switch, account) on outside click.
+document.addEventListener("DOMContentLoaded", () => {
+  const root = document.documentElement;
+  const dark = () => root.getAttribute("data-theme") === "dark" ||
+    (!root.getAttribute("data-theme") && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.querySelectorAll("#themeBtn").forEach(b => b.addEventListener("click", () => {
+    const t = dark() ? "light" : "dark";
+    root.setAttribute("data-theme", t);
+    try { localStorage.setItem("tlht-theme", t); } catch (e) {}
+  }));
+  const menuBtn = document.getElementById("menuBtn"), scrim = document.getElementById("scrim");
+  menuBtn?.addEventListener("click", () => document.body.classList.toggle("nav-open"));
+  scrim?.addEventListener("click", () => document.body.classList.remove("nav-open"));
+  document.addEventListener("click", e => {
+    document.querySelectorAll("details.course-switch[open], details.dropdown[open]").forEach(d => { if (!d.contains(e.target)) d.open = false; });
+  });
+});
+
+// Reference-style widgets: modals (data-open / data-close), tabs (data-tabs), toasts.
+document.addEventListener("DOMContentLoaded", () => {
+  const open = id => { const m = document.getElementById(id); if (m) { m.classList.add("show"); m.querySelector("input:not([type=hidden]),select,textarea")?.focus(); } };
+  document.addEventListener("click", e => {
+    const o = e.target.closest("[data-open]");
+    if (o) { e.preventDefault(); open(o.dataset.open); return; }
+    if (e.target.closest("[data-close]") || e.target.classList.contains("modal-back")) {
+      e.target.closest(".modal-back")?.classList.remove("show");
+    }
+    const t = e.target.closest("[data-tabs] .tab[data-tab]");
+    if (t) {
+      const box = t.closest("[data-tabs]");
+      box.querySelectorAll(".tab[data-tab]").forEach(x => { x.classList.toggle("on", x === t); x.setAttribute("aria-selected", x === t); });
+      box.querySelectorAll(".tab-panel").forEach(p => p.classList.toggle("on", p.id === t.dataset.tab));
+    }
+  });
+  document.addEventListener("keydown", e => { if (e.key === "Escape") document.querySelectorAll(".modal-back.show").forEach(m => m.classList.remove("show")); });
+  if (location.hash && document.getElementById(location.hash.slice(1))?.classList.contains("modal-back")) open(location.hash.slice(1));
+});
+function toast(msg) {
+  let box = document.querySelector(".toasts");
+  if (!box) { box = document.createElement("div"); box.className = "toasts"; document.body.appendChild(box); }
+  const t = document.createElement("div"); t.className = "toast"; t.textContent = msg; box.appendChild(t);
+  setTimeout(() => { t.classList.add("out"); setTimeout(() => t.remove(), 250); }, 2600);
+}
+
+// Dialogs declared inside the animated content area are moved to a body-level container, so "position: fixed"
+// covers the whole window (an animated ancestor would otherwise trap them). Keeps the .pgx scope for styling.
+document.addEventListener("DOMContentLoaded", () => {
+  const inner = document.querySelectorAll(".content .modal-back");
+  if (!inner.length) return;
+  const portal = document.createElement("div");
+  portal.className = "pgx dialogs";
+  document.body.appendChild(portal);
+  inner.forEach(m => portal.appendChild(m));
+});
+
+// Keep pop-up menus (dropdowns, multi-selects) fully on screen: they open toward the side with room, never under the
+// sidebar or past the window edge, and open upward when there is no room below.
+(() => {
+  const place = d => {
+    const m = d.querySelector(":scope > .menu, :scope > .msel-pop, :scope > .cs-menu");
+    if (!m) return;
+    m.style.left = m.style.right = m.style.top = m.style.bottom = m.style.maxWidth = "";
+    const side = d.closest(".sidebar") ? null : document.querySelector(".sidebar");
+    const sb = side && getComputedStyle(side).transform === "none" ? side.getBoundingClientRect().right : 0;
+    const minL = Math.max(sb, 0) + 8, maxR = window.innerWidth - 8;
+    m.style.maxWidth = (maxR - minL) + "px";
+    let r = m.getBoundingClientRect();
+    if (r.left < minL) { m.style.left = "0"; m.style.right = "auto"; r = m.getBoundingClientRect(); }
+    if (r.right > maxR) { m.style.left = "auto"; m.style.right = "0"; r = m.getBoundingClientRect(); }
+    if (r.left < minL) { m.style.left = (minL - d.getBoundingClientRect().left) + "px"; m.style.right = "auto"; }
+    r = m.getBoundingClientRect();
+    const top = d.getBoundingClientRect().top;
+    if (r.bottom > window.innerHeight - 8 && top - 70 > window.innerHeight - r.top) { m.style.top = "auto"; m.style.bottom = "calc(100% + 6px)"; }
+  };
+  document.addEventListener("toggle", e => {
+    const d = e.target;
+    if (d.open && d.matches && d.matches("details.dropdown, details.msel, details.course-switch")) place(d);
+    if (d.open && d.matches && d.matches("details.dropdown, details.course-switch")) {
+      // only one menu open at a time
+      document.querySelectorAll("details.dropdown[open], details.course-switch[open]").forEach(o => { if (o !== d && !o.contains(d)) o.open = false; });
+    }
+  }, true);
+  window.addEventListener("resize", () => document.querySelectorAll("details.dropdown[open], details.msel[open]").forEach(place));
+})();

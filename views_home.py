@@ -43,16 +43,19 @@ def teacher_home(c):
         x = r[0]
         bins[0 if x < 4 else 1 if x < 5 else 2 if x < 7 else 3 if x < 8.5 else 4] += 1
     charts = [
-        ("Câu hỏi đã duyệt theo mức độ", "câu", [(lv, by_level.get(lv, 0)) for lv in LEVELS], "t_questions"),
-        ("Phân bố điểm các lượt làm bài", "lượt", list(zip(["Dưới 4", "4 – dưới 5", "5 – dưới 7", "7 – dưới 8,5", "8,5 – 10"], bins)), "t_results"),
+        ("Câu hỏi đã duyệt theo mức độ", "câu", [(lv, by_level.get(lv, 0)) for lv in LEVELS], "t_questions", [1, 2, 3, 4]),
+        ("Phân bố điểm các lượt làm bài", "lượt", list(zip(["Dưới 4", "4 – dưới 5", "5 – dưới 7", "7 – dưới 8,5", "8,5 – 10"], bins)), "t_results", [4, 4, 3, 1, 2]),
         ("Tình hình sinh viên", "SV", [
             ("Khá, giỏi (TB ≥ 7)", sum(1 for x in students if x["avg"] is not None and x["avg"] >= 7)),
             ("Trung bình (5 – dưới 7)", sum(1 for x in students if x["avg"] is not None and 5 <= x["avg"] < 7)),
             ("Cần hỗ trợ (TB < 5)", sum(1 for x in students if x["avg"] is not None and x["avg"] < 5)),
             ("Chưa làm bài", len(inactive)),
-        ], "t_results"),
+        ], "t_results", [2, 3, 4, 6]),
     ]
-    return render_template("home_teacher.html", s=s, steps=steps, done_steps=sum(1 for st in steps if st[1]),
+    from datetime import datetime
+    h = datetime.now().hour
+    greeting = "Chào buổi sáng" if h < 11 else "Chào buổi trưa" if h < 13 else "Chào buổi chiều" if h < 18 else "Chào buổi tối"
+    return render_template("home_teacher.html", greeting=greeting, s=s, steps=steps, done_steps=sum(1 for st in steps if st[1]),
                            struggling=struggling, inactive=inactive, recent=recent, charts=charts)
 
 
@@ -81,4 +84,5 @@ def home():
     c, u = current_course(), current_user()
     if not c:
         return render_template("home_empty.html")
-    return teacher_home(c) if u["role"] == "teacher" else student_home(c, u)
+    from core import student_preview
+    return teacher_home(c) if u["role"] == "teacher" and not student_preview() else student_home(c, u)

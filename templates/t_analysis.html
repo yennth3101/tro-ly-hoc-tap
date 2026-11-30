@@ -1,50 +1,114 @@
 {% extends "base.html" %}
-{% from "_macros.html" import rate_bars %}
+{% from "_icons.html" import icon %}
+{% macro pct(x) %}{{ (100 * x)|round|int }}%{% endmacro %}
 {% block main %}
-{{ head('t', 'Theo dõi', 'Phân tích lỗi của người học', 'Câu hỏi thường sai, kiến thức/kỹ năng còn yếu, lỗi phân loại theo thành phần kiến thức và lỗi phổ biến của cả lớp; AI đề xuất nội dung cần bổ sung hoặc dạy lại.') }}
-<form class="row" method="get">
-  <div class="field" style="max-width:300px"><label for="ch">Chương</label><select id="ch" name="chuong"><option value="">Toàn học phần</option>{% for ch, _ in structure() %}<option value="{{ ch.id }}" {{ 'selected' if sel_ch == ch.id }}>{{ ch.title }}</option>{% endfor %}</select></div>
-  <div class="field" style="max-width:300px"><label for="de">Đề kiểm tra</label><select id="de" name="de"><option value="">Mọi bài làm</option>{% for e in exams %}<option value="{{ e.id }}" {{ 'selected' if sel_ex == e.id }}>{{ e.title }}</option>{% endfor %}</select></div>
-  <button class="btn">Xem</button><span class="meta">{{ bd.rows|length }} câu trả lời được phân tích</span>
+{% set st = stats %}
+<div class="pgx">
+<div class="page-head">
+  <div><div class="eyebrow">Đánh giá</div><h1>Phân tích lỗi</h1>
+    <p>Tổng hợp từ {{ st.attempts }} bài nộp{{ (' đề ' ~ sel_title) if sel_title else ' (mọi bài làm)' }}. Xem câu hỏi hay sai, kiến thức yếu và lỗi chung của cả lớp để quyết định nội dung cần dạy lại.</p></div>
+  <div class="actions"><a class="btn" href="{{ url_for('t_analysis_csv', de=de, chuong=sel_ch or '', loai=loai) }}">{{ icon('download', 17) }} Xuất báo cáo</a></div>
+</div>
+
+<form class="filterbar" method="get" id="fbar">
+  <select name="de" class="select" aria-label="Đề kiểm tra" onchange="this.form.submit()">
+    {% for e in exams %}<option value="{{ e.id }}" {{ 'selected' if sel_ex == e.id }}>{{ e.title }}{{ '' if e.n else ' (chưa có bài nộp)' }}</option>{% endfor %}
+    <option value="all" {{ 'selected' if not sel_ex }}>Mọi bài làm (cả luyện tập)</option></select>
+  <select name="chuong" class="select" aria-label="Chương" onchange="this.form.submit()"><option value="">Tất cả chương</option>{% for ch, _ in structure() %}<option value="{{ ch.id }}" {{ 'selected' if sel_ch == ch.id }}>{{ ch.title }}</option>{% endfor %}</select>
+  <div class="seg-tabs" role="radiogroup" aria-label="Loại">
+    {% for v, lbl in [('', 'Tất cả'), ('kt', 'Kiến thức'), ('kn', 'Kỹ năng')] %}<label><input type="radio" name="loai" value="{{ v }}" {{ 'checked' if loai == v }} onchange="this.form.submit()"><span>{{ lbl }}</span></label>{% endfor %}
+  </div>
+  <span class="subtle" style="margin-left:auto">Cập nhật {{ now_ts|dt }}</span>
 </form>
 
-<div class="grid2">
-  <div class="panel"><h3>Kiến thức / kỹ năng còn yếu</h3>
-    {% set weak = bd.components|selectattr('total', 'ge', 1)|list %}
-    {% if weak %}<div class="bars">{% for t in weak[:12] %}
-      <div class="bar"><span class="lab" title="{{ t.name }}"><span class="chip {{ 's' if t.skill_type == 'Kỹ năng' else '' }}">{{ 'KN' if t.skill_type == 'Kỹ năng' else 'KT' }}</span> {{ t.name }}</span>
-        <div class="track"><div class="fill" style="width:{{ (t.rate * 100)|round|int }}%"></div></div><span class="v">{{ t.wrong }}/{{ t.total }} sai</span></div>{% endfor %}</div>
-      <p class="meta small">KT = kiến thức, KN = kỹ năng. Sắp xếp theo tỉ lệ sai.</p>
-    {% else %}<div class="empty">Chưa có dữ liệu bài làm.</div>{% endif %}
+<div class="grid g-4">
+  <div class="card stat"><div class="stat-ico">{{ icon('clipboard') }}</div><div><div class="stat-label">Bài nộp được phân tích</div><div class="stat-value">{{ st.attempts }}</div><div class="stat-delta">{{ st.students }} trên {{ st.enrolled }} sinh viên</div></div></div>
+  <div class="card stat"><div class="stat-ico red">{{ icon('alert') }}</div><div><div class="stat-label">Câu có tỉ lệ sai &gt; 40%</div><div class="stat-value">{{ st.hard40 }}</div><div class="stat-delta">trên {{ st.n_q }} câu đã làm</div></div></div>
+  <div class="card stat"><div class="stat-ico amber">{{ icon('target') }}</div><div><div class="stat-label">Thành phần kiến thức yếu</div><div class="stat-value">{{ st.weak }}</div><div class="stat-delta">tỉ lệ đúng dưới 60%</div></div></div>
+  <div class="card stat"><div class="stat-ico green">{{ icon('check-circle') }}</div><div><div class="stat-label">Tỉ lệ đúng trung bình</div><div class="stat-value">{{ pct(st.rate) if st.rate is not none else '—' }}</div>
+    {% if st.delta is not none %}<div class="stat-delta {{ 'up' if st.delta >= 0 else 'down' }}">{{ '%+d'|format((100 * st.delta)|round|int) }}% so với bài luyện tập</div>{% else %}<div class="stat-delta">&nbsp;</div>{% endif %}</div></div>
+</div>
+
+{% if not bd.rows %}
+<div class="card"><div class="empty">Chưa có bài làm nào trong phạm vi đã chọn. Chọn đề hoặc chương khác.</div></div>
+{% else %}
+<div class="grid ana-grid">
+  <div class="stack">
+    <!-- Câu hỏi hay sai -->
+    <section class="card">
+      <div class="card-head"><div><h2>{{ icon('help', 18) }} Câu hỏi hay sai</h2><p>Sắp xếp theo tỉ lệ sai, kèm phương án nhiễu được chọn nhiều nhất</p></div>
+        <a class="link-btn" href="{{ url_for('t_questions', tab='stats') }}">Mở ngân hàng câu hỏi {{ icon('arrow', 15) }}</a></div>
+      {% if hard %}<div class="miss-list">{% for h in hard %}{% set lvi = LEVELS.index(h.level) + 1 if h.level in LEVELS else 0 %}
+        <div class="miss"><div class="rate"><b>{{ pct(h.rate) }}</b><span>trả lời sai</span></div>
+          <div class="body">
+            <div class="q-meta" style="margin:0 0 6px">{% if h.label %}<span class="subtle" style="font-weight:600">Câu {{ h.label }}</span>{% endif %}{% if lvi %}<span class="lvl lvl-{{ lvi }}">{{ h.level }}</span>{% endif %}{% if h.ch %}<span class="badge">{{ h.ch }}</span>{% endif %}</div>
+            <b class="stem">{{ h.stem }}</b>
+            <div class="pbar sm" style="max-width:none"><i class="dr" style="width:{{ pct(h.rate) }}"></i></div>
+            {% if h.picks %}{% set p = h.picks[0] %}
+            <div class="callout danger mt-8" style="align-items:flex-start">{{ icon('alert', 17) }}<div>
+              <b>{% if p[0] == 'Bỏ trống' %}Nhiều sinh viên bỏ trống câu này ({{ p[2] }} lượt){% else %}Phương án nhiễu chọn nhiều nhất: “{{ p[0] }}” ({{ p[2] }}/{{ h.n }} lượt){% endif %}</b>
+              {% if p[1] %}<div class="subtle" style="font-size:13.5px;color:var(--text-2)">Lý do nhầm: {{ p[1] }}</div>{% endif %}
+              <div class="subtle" style="font-size:13px">Đáp án đúng: {{ h.right }}</div></div></div>{% endif %}
+          </div></div>{% endfor %}</div>
+      {% else %}<div class="empty">Không có câu nào bị trả lời sai.</div>{% endif %}
+    </section>
+
+    <!-- Lỗi theo thành phần -->
+    {% if groups %}<section class="card">
+      <div class="card-head"><div><h2>{{ icon('layers', 18) }} Lỗi phân loại theo thành phần kiến thức</h2><p>Số lượt trả lời sai rơi vào từng nhóm lỗi</p></div></div>
+      <div class="card-body">
+        {% set mx = groups|map(attribute='wrong')|max %}{% set n = groups|length %}{% set bw = 600 / ([n, 5]|max) %}
+        <svg class="hist" viewBox="0 0 640 270" role="img" aria-label="Số lượt sai theo thành phần">
+          {% for t in range(5) %}{% set y = 20 + 200 * t / 4 %}<line x1="40" x2="636" y1="{{ y }}" y2="{{ y }}" class="grid"/><text x="32" y="{{ y + 4 }}" text-anchor="end" class="axis">{{ (mx * (4 - t) / 4)|round|int }}</text>{% endfor %}
+          {% for g in groups %}{% set h = 200 * g.wrong / mx %}{% set x = 44 + loop.index0 * bw + bw * 0.14 %}
+            <rect x="{{ x }}" y="{{ 220 - h }}" width="{{ bw * 0.72 }}" height="{{ h }}" rx="5" class="cbar"><title>{{ g.name }}: {{ g.wrong }} lượt sai</title></rect>
+            <text x="{{ x + bw * 0.36 }}" y="244" text-anchor="middle" class="axis">{{ g.name|truncate(18 if n > 4 else 28, True, '…') }}</text>{% endfor %}
+        </svg>
+        <div class="grid g-2 mt-8" style="gap:16px">
+          {% for g in groups %}<div class="err-card">
+            <div class="row" style="flex-wrap:nowrap;align-items:flex-start;gap:12px"><span class="badge {{ 'amber' if g.skill == 'Kỹ năng' else 'blue' }}">{{ g.skill }}</span><b style="flex:1">{{ g.name }}</b><span class="big">{{ g.wrong }}</span></div>
+            {% if g.errs %}<ul>{% for e in g.errs %}<li>{{ e.error }} <span class="subtle">· {{ e.n }} lượt</span></li>{% endfor %}</ul>
+            {% else %}<p class="subtle mt-8">Chưa gắn mô tả lỗi cho các phương án nhiễu của nhóm này.</p>{% endif %}
+          </div>{% endfor %}
+        </div>
+      </div>
+    </section>{% endif %}
+
+    <!-- Lỗi chung -->
+    <section class="card">
+      <div class="card-head"><div><h2>{{ icon('users', 18) }} Lỗi chung của cả lớp</h2><p>Lỗi xuất hiện ở nhiều sinh viên nhất (tô đỏ/cam khi từ 30% sinh viên trở lên)</p></div></div>
+      {% set common = errors|rejectattr('error', 'equalto', 'Chọn sai (chưa gắn mô tả lỗi)')|list %}
+      {% if common %}<div class="list-box flat">{% for e in common[:8] %}{% set r = e.students / (st.students or 1) %}{% set blank = e.error == 'Bỏ trống câu hỏi' %}
+        <div class="li"><span class="err-ico {{ 'blue' if blank else 'red' if r >= 0.4 else 'amber' if r >= 0.3 else '' }}">{{ icon('clock' if blank else 'alert', 18) }}</span>
+          <div style="flex:1;min-width:0"><b>{{ e.error }}</b><div class="subtle">{{ e.component }} · {{ e.students }} sinh viên · {{ e.n }} lượt</div></div>
+          <span class="badge {{ '' if blank else 'red' if r >= 0.4 else 'amber' if r >= 0.3 else '' }}">{{ pct(r) }}</span></div>{% endfor %}</div>
+      {% else %}<div class="empty">Chưa có lỗi nào được gắn mô tả.</div>{% endif %}
+    </section>
   </div>
-  <div class="panel"><h3>Tỉ lệ sai theo chương và mức độ</h3>{{ rate_bars(bd.chapters) }}<div style="height:8px"></div>{{ rate_bars(bd.levels) }}</div>
-</div>
 
-<div class="panel"><h3>Lỗi phổ biến của cả lớp</h3>
-  {% if errors %}<div class="tbl-wrap"><table class="t"><thead><tr><th>Lỗi / quan niệm sai</th><th>Thành phần kiến thức</th><th>Số sinh viên</th><th>Số lượt</th></tr></thead><tbody>
-    {% for e in errors[:15] %}<tr><td style="white-space:normal;min-width:240px"><b>{{ e.error }}</b><div class="meta small">VD: {{ e.examples[0] }}</div></td><td style="white-space:normal">{{ e.component }}</td><td>{{ e.students }}</td><td>{{ e.n }}</td></tr>{% endfor %}
-  </tbody></table></div>{% else %}<div class="empty">Chưa có lỗi nào được ghi nhận.</div>{% endif %}
-</div>
+  <div class="stack">
+    <!-- Kiến thức / kỹ năng yếu -->
+    <section class="card">
+      <div class="card-head"><div><h2>{{ icon('target', 18) }} Kiến thức / kỹ năng yếu</h2><p>Tỉ lệ trả lời đúng theo thành phần</p></div></div>
+      <div class="list-box flat">{% for w in weak %}{% set p = (100 * w.correct_rate)|round|int %}
+        <div class="li weak"><div style="flex:1;min-width:0"><div>{{ w.name }}</div><div class="subtle">{{ (w.ch ~ ' · ') if w.ch }}{{ w.skill_type or 'Kiến thức' }}</div></div>
+          <div class="pbar" style="max-width:130px"><i class="{{ 'dr' if p < 50 else 'da' if p < 65 else 'dg' }}" style="width:{{ p }}%"></i></div><b class="num">{{ p }}%</b></div>{% endfor %}</div>
+    </section>
 
-<div class="panel"><h3>Phân loại lỗi theo thành phần kiến thức</h3>
-  {% if by_comp %}{% for comp, items in by_comp[:12] %}
-    <details {{ 'open' if loop.index <= 3 }}><summary>{{ comp }} — {{ items|sum(attribute='n') }} lượt sai</summary>
-      <ul class="small">{% for e in items %}<li>{{ e.error }} <span class="meta">({{ e.n }} lượt, {{ e.students }} SV)</span></li>{% endfor %}</ul></details>
-  {% endfor %}{% else %}<div class="empty">Chưa có dữ liệu.</div>{% endif %}
+    <!-- AI đề xuất -->
+    <section class="card ai-panel">
+      <div class="card-head"><div><h2>{{ icon('spark', 18) }} Đề xuất của AI</h2><p id="st">{% if last %}Lần gần nhất: {{ last.created_at|dt }} · {{ last.scope }}{% else %}AI đọc số liệu lỗi ở trang này và câu hỏi sinh viên gửi trợ lý để đề xuất nội dung cần dạy lại.{% endif %}</p></div></div>
+      <div class="card-body stack" style="gap:12px">
+        <div class="md reader ai-out" id="out">{{ last.content|md if last }}</div>
+        <button class="btn ai" id="run" type="button" {{ 'disabled' if not ai_ok }}>{{ icon('spark', 16) }} {{ 'Phân tích lại bằng AI' if last else 'Phân tích bằng AI' }}</button>
+        <a class="btn pri" href="{{ url_for('t_lecture_edit') }}">{{ icon('present', 17) }} Tạo bài giảng ôn tập</a>
+        <a class="btn" href="{{ url_for('t_questions') }}#modal-ai">{{ icon('help', 17) }} Tạo câu hỏi luyện tập</a>
+        <div class="callout" style="background:var(--surface);align-items:flex-start">{{ icon('alert', 17) }}<span style="font-size:13.5px">Đây chỉ là đề xuất do AI phân tích từ bài làm và học liệu đã tải lên. Giảng viên cần xem xét trước khi áp dụng.</span></div>
+      </div>
+    </section>
+  </div>
 </div>
-
-<div class="panel"><h3>Câu hỏi sinh viên thường trả lời sai</h3>
-  {% if hard %}<div class="list">{% for h in hard %}
-    <div class="item"><span class="chip bad">{{ (100 * h.rate)|round|int }}% sai</span><div class="body"><b>{{ h.stem }}</b> <span class="meta small">{{ h.level }} · {{ h.component or h.topic }}</span>
-      <div class="meta small">Đáp án đúng: {{ h.right }} · {{ h.wrong }}/{{ h.n }} lượt sai</div>
-      <ul class="small" style="margin:4px 0 0">{% for text, err, k in h.picks %}<li>Chọn “{{ text }}” — {{ k }} lượt{% if err %}: <i>{{ err }}</i>{% endif %}</li>{% endfor %}</ul></div></div>
-  {% endfor %}</div>{% else %}<div class="empty">Chưa có dữ liệu bài làm.</div>{% endif %}
-</div>
-
-<div class="panel">
-  <div class="row"><h3 class="spacer">AI đề xuất nội dung cần bổ sung hoặc giảng dạy lại</h3><button class="btn ai" id="run" type="button" {{ 'disabled' if not ai_ok or not bd.rows }}>{{ 'Phân tích lại' if last else 'Phân tích bằng AI' }}</button></div>
-  <p class="meta" id="st">{% if last %}Lần gần nhất: {{ last.created_at|dt }} ({{ last.scope }}){% elif not bd.rows %}Cần có bài làm của sinh viên để phân tích.{% else %}AI đọc toàn bộ số liệu lỗi ở trên và câu hỏi sinh viên đã hỏi trợ lý.{% endif %}</p>
-  <div class="md reader" id="out">{{ last.content|md if last }}</div>
+{% endif %}
 </div>
 {% endblock %}
 {% block scripts %}
@@ -53,7 +117,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const b = document.getElementById("run"), st = document.getElementById("st"), out = document.getElementById("out");
   b?.addEventListener("click", async () => {
     b.disabled = true; st.innerHTML = '<span class="spin"></span> AI đang phân tích…';
-    try { await streamPost("{{ url_for('api_analysis') }}", { chuong: "{{ sel_ch or '' }}", de: "{{ sel_ex or '' }}" }, t => out.innerHTML = md(t)); st.textContent = "Đã lưu kết quả phân tích."; }
+    try { await streamPost("{{ url_for('api_analysis') }}", { chuong: "{{ sel_ch or '' }}", de: "{{ sel_ex or '' }}", loai: "{{ loai }}" }, t => out.innerHTML = md(t)); st.textContent = "Đã lưu kết quả phân tích."; }
     catch (e) { st.textContent = e.message; }
     b.disabled = false;
   });

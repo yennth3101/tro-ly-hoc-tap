@@ -30,13 +30,16 @@ def s_library():
     db, c, u = get_db(), current_course(), current_user()
     mats = db.execute("""SELECT id, title, kind, file_name, chapter_id, lesson_id, SUBSTR(content, 1, 200) AS preview FROM materials
                          WHERE course_id = ? AND published = 1 ORDER BY title""", (c["id"],)).fetchall()
-    lecs = db.execute("SELECT id, title, chapter_id, lesson_id FROM lectures WHERE course_id = ? AND published = 1", (c["id"],)).fetchall()
+    lecs = db.execute("SELECT id, title, chapter_id, lesson_id, minutes, updated_at FROM lectures WHERE course_id = ? AND published = 1 ORDER BY title",
+                      (c["id"],)).fetchall()
     done = {r["material_id"] for r in db.execute("SELECT material_id FROM progress WHERE student_id = ? AND course_id = ?", (u["id"], c["id"]))}
+    lec_done = {r["lecture_id"] for r in db.execute("SELECT lecture_id FROM lecture_progress WHERE student_id = ? AND course_id = ?", (u["id"], c["id"]))}
     ch = request.args.get("chuong", type=int)
     tree = [(chap, lessons) for chap, lessons in course_structure(c["id"]) if not ch or chap["id"] == ch]
     loose = [m for m in mats if not m["chapter_id"]]
-    return render_template("s_library.html", tree=tree, mats=mats, lecs=lecs, done=done, loose=loose, sel_ch=ch,
-                           completion=an.completion(c["id"], u["id"]))
+    loose_lecs = [l for l in lecs if not l["chapter_id"]]
+    return render_template("s_library.html", tree=tree, mats=mats, lecs=lecs, done=done, lec_done=lec_done, loose=loose, loose_lecs=loose_lecs,
+                           sel_ch=ch, completion=an.completion(c["id"], u["id"]), tab=request.args.get("tab", "bai-giang"))
 
 
 @app.route("/sv/doc/<int:mid>", endpoint="s_read")
@@ -51,7 +54,23 @@ def s_read(mid):
     done = db.execute("SELECT 1 FROM progress WHERE student_id = ? AND material_id = ?", (u["id"], mid)).fetchone() is not None
     lectures = db.execute("SELECT id, title FROM lectures WHERE published = 1 AND course_id = ? AND ((lesson_id IS NOT NULL AND lesson_id IS ?) OR (lesson_id IS NULL AND chapter_id IS ?))",
                           (c["id"], m["lesson_id"], m["chapter_id"])).fetchall() if m["chapter_id"] else []
-    return render_template("s_read.html", m=m, siblings=siblings, chap=chap, les=les, done=done, lectures=lectures)
+    return render_template("s_read.html", m=m, siblings=siblings, chap=chap, les=les, done=done, lectures=lectures, nxt=next_material(m["id"]))
+
+
+def material_order(course_id):
+    return get_db().execute("""SELECT m.id, m.title FROM materials m LEFT JOIN chapters ch ON ch.id = m.chapter_id LEFT JOIN lessons l ON l.id = m.lesson_id
+                               WHERE m.course_id = ? AND m.published = 1
+                               ORDER BY ch.position IS NULL, ch.position, ch.id, l.position IS NULL, l.position, l.id, m.title""", (course_id,)).fetchall()
+
+
+def next_material(mid):
+    """The material after this one in the course order that the student has not finished yet (else None)."""
+    db, c, u = get_db(), current_course(), current_user()
+    order = material_order(c["id"])
+    done = {r[0] for r in db.execute("SELECT material_id FROM progress WHERE student_id = ? AND course_id = ?", (u["id"], c["id"]))}
+    ids = [m["id"] for m in order]
+    start = ids.index(mid) + 1 if mid in ids else 0
+    return next((m for m in order[start:] + order[:start] if m["id"] not in done and m["id"] != mid), None)
 
 
 @app.route("/sv/doc/<int:mid>/xong", methods=["POST"], endpoint="s_read_done")
@@ -63,6 +82,12 @@ def s_read_done(mid):
         db.execute("DELETE FROM progress WHERE student_id = ? AND material_id = ?", (u["id"], mid))
     else:
         db.execute("INSERT INTO progress VALUES (?,?,?,?)", (u["id"], mid, c["id"], now()))
+        db.commit()
+        if request.form.get("then") == "next":
+            nxt = next_material(mid)
+            flash("Đã đánh dấu hoàn thành." + (" Chuyển sang tài liệu tiếp theo." if nxt else " Bạn đã học xong tất cả tài liệu."))
+            return redirect(url_for("s_read", mid=nxt["id"]) if nxt else url_for("s_library", tab="tai-lieu"))
+        flash("Đã đánh dấu hoàn thành tài liệu này.")
     db.commit()
     return redirect(url_for("s_read", mid=mid))
 
@@ -85,7 +110,25 @@ def s_lecture(lid):
     lec = owned("lectures", lid)
     if not lec["published"] and not is_teacher():
         abort(404)
-    return render_template("s_lecture.html", lec=lec, sections=ai.SECTIONS)
+    u = current_user()
+    done = get_db().execute("SELECT 1 FROM lecture_progress WHERE student_id = ? AND lecture_id = ?", (u["id"], lid)).fetchone() is not None
+    return render_template("s_lecture.html", lec=lec, sections=ai.SECTIONS, done=done)
+
+
+@app.route("/sv/bai-giang/<int:lid>/xong", methods=["POST"], endpoint="s_lecture_done")
+@login_required()
+def s_lecture_done(lid):
+    db, c, u = get_db(), current_course(), current_user()
+    lec = owned("lectures", lid)
+    if not lec["published"] and not is_teacher():
+        abort(404)
+    if db.execute("SELECT 1 FROM lecture_progress WHERE student_id = ? AND lecture_id = ?", (u["id"], lid)).fetchone():
+        db.execute("DELETE FROM lecture_progress WHERE student_id = ? AND lecture_id = ?", (u["id"], lid))
+    else:
+        db.execute("INSERT INTO lecture_progress VALUES (?,?,?,?)", (u["id"], lid, c["id"], now()))
+        flash("Đã đánh dấu đọc xong bài giảng.")
+    db.commit()
+    return redirect(url_for("s_lecture", lid=lid))
 
 
 # ---------------- 2. học với trợ lý AI ----------------
@@ -169,7 +212,7 @@ def api_chat():
         messages = hist + [{"role": "user", "content": ai.tutor_turn(text, mode, chunks)}]
         parts = []
         try:
-            for t in ai.stream_text(system, messages, effort="low"):
+            for t in ai.stream_text(system, messages, effort="low", model=ai.STUDENT_MODEL):
                 parts.append(t)
                 yield t
         except Exception as e:
@@ -208,17 +251,27 @@ def s_quiz():
         "SELECT chapter_id, COUNT(*) AS n FROM questions WHERE course_id = ? AND status = 'approved' GROUP BY chapter_id", (c["id"],))}
     practice_open = db.execute("SELECT id, title FROM attempts WHERE course_id = ? AND student_id = ? AND submitted_at IS NULL AND exam_id IS NULL",
                                (c["id"], u["id"])).fetchone()
-    return render_template("s_quiz.html", exams=[(e, exam_state(e, u["id"]), len(jload(e["question_ids"]))) for e in exams],
-                           avail=avail, total=sum(avail.values()), practice_open=practice_open)
+    rows = []
+    for e in exams:
+        spec = jload(e["spec"], {})
+        n = sum(sum(v.values()) for v in spec.get("cmatrix", {}).values()) or len(jload(e["question_ids"]))
+        rows.append((e, exam_state(e, u["id"]), n))
+    open_rows = [x for x in rows if x[1]["status"] == "mở" or x[1]["open_att"]]
+    other_rows = [x for x in rows if x not in open_rows]
+    lavail = {r["lesson_id"]: r["n"] for r in db.execute(
+        "SELECT lesson_id, COUNT(*) AS n FROM questions WHERE course_id = ? AND status = 'approved' AND lesson_id IS NOT NULL GROUP BY lesson_id", (c["id"],))}
+    return render_template("s_quiz.html", exams=rows, open_rows=open_rows, other_rows=other_rows, avail=avail, lavail=lavail,
+                           total=sum(avail.values()), practice_open=practice_open, now_ts=now())
 
 
-def create_attempt(course_id, student_id, exam_id, title, questions, deadline):
+def create_attempt(course_id, student_id, exam_id, title, questions, deadline, shuffle_opts=True):
     db = get_db()
     aid = db.execute("INSERT INTO attempts (course_id, student_id, exam_id, title, total, started_at, deadline_at) VALUES (?,?,?,?,?,?,?)",
                      (course_id, student_id, exam_id, title, len(questions), now(), deadline)).lastrowid
     for i, q in enumerate(questions):
         order = list(range(4))
-        random.shuffle(order)
+        if shuffle_opts:
+            random.shuffle(order)
         opts, errs = jload(q["options"]), jload(q["option_errors"], ["", "", "", ""]) + [""] * 4
         db.execute("""INSERT INTO attempt_answers (attempt_id, question_id, position, stem, options, answer, errors, chapter_id, topic, component,
                       skill_type, level) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
@@ -243,9 +296,8 @@ def s_exam_start(eid):
         return redirect(url_for("s_quiz"))
     if e["randomize"]:
         # each student draws a fresh set from the approved bank, following the exam's chapter/topic/level matrix
-        from views_teacher import pick_questions
-        spec = jload(e["spec"], {})
-        ids, _short = pick_questions(c["id"], spec.get("chapters", []), spec.get("topic", ""), spec.get("matrix", {}))
+        from views_teacher import pick_for_spec
+        ids, _short = pick_for_spec(c["id"], jload(e["spec"], {}))
         if not ids:  # bank emptied since the exam was created: fall back to the sample set
             ids = jload(e["question_ids"])
     else:
@@ -255,19 +307,25 @@ def s_exam_start(eid):
         return redirect(url_for("s_quiz"))
     rows = {r["id"]: r for r in db.execute(f"SELECT * FROM questions WHERE id IN ({','.join('?' * len(ids))})", ids)}
     qs = [rows[i] for i in ids if i in rows]
-    random.shuffle(qs)
+    if e["shuffle_q"]:
+        random.shuffle(qs)
     deadline = now() + e["time_limit"] * 60 if e["time_limit"] else None
     if deadline and e["closes_at"]:
         deadline = min(deadline, e["closes_at"])
-    return redirect(url_for("s_attempt", aid=create_attempt(c["id"], u["id"], eid, e["title"], qs, deadline)))
+    return redirect(url_for("s_attempt", aid=create_attempt(c["id"], u["id"], eid, e["title"], qs, deadline, shuffle_opts=bool(e["shuffle_opts"]))))
 
 
 @app.route("/sv/luyen-tap", methods=["POST"], endpoint="s_practice_start")
 @login_required()
 def s_practice_start():
     db, c, u = get_db(), current_course(), current_user()
-    cid, lid = parse_placement(request.form.get("placement"))
-    n = max(1, min(40, request.form.get("n", 10, type=int)))
+    f = request.form
+    if f.get("chuong") is not None:  # new form: separate chapter / lesson selects
+        cid, lid = parse_placement(f"{f.get('chuong', '')}:{f.get('bai', '')}")
+    else:
+        cid, lid = parse_placement(f.get("placement"))
+    n = max(1, min(40, f.get("n", 10, type=int)))
+    levels = [lv for lv in f.getlist("levels") if lv in LEVELS] or ([f["level"]] if f.get("level") in LEVELS else [])
     sql, args = "SELECT * FROM questions WHERE course_id = ? AND status = 'approved'", [c["id"]]
     if lid:
         sql += " AND lesson_id = ?"
@@ -275,16 +333,17 @@ def s_practice_start():
     elif cid:
         sql += " AND chapter_id = ?"
         args.append(cid)
-    if request.form.get("level") in LEVELS:
-        sql += " AND level = ?"
-        args.append(request.form["level"])
+    if levels and len(levels) < len(LEVELS):
+        sql += f" AND level IN ({','.join('?' * len(levels))})"
+        args += levels
     qs = db.execute(sql + " ORDER BY RANDOM() LIMIT ?", (*args, n)).fetchall()
     if not qs:
         flash("Chưa có câu hỏi phù hợp cho lựa chọn này.")
         return redirect(url_for("s_quiz"))
     title = "Luyện tập: " + (db.execute("SELECT title FROM lessons WHERE id = ?", (lid,)).fetchone()["title"] if lid
                              else db.execute("SELECT title FROM chapters WHERE id = ?", (cid,)).fetchone()["title"] if cid else "toàn học phần")
-    return redirect(url_for("s_attempt", aid=create_attempt(c["id"], u["id"], None, title, qs, None)))
+    minutes = max(1, min(180, f.get("minutes", 30, type=int))) if f.get("timer") else 0
+    return redirect(url_for("s_attempt", aid=create_attempt(c["id"], u["id"], None, title, qs, now() + minutes * 60 if minutes else None)))
 
 
 def my_attempt(aid):
@@ -369,7 +428,7 @@ def api_feedback(ans_id):
     def gen():
         parts = []
         try:
-            for t in ai.stream_text(ai.SYSTEM_FEEDBACK, [{"role": "user", "content": prompt}], effort="low", max_tokens=4000):
+            for t in ai.stream_text(ai.SYSTEM_FEEDBACK, [{"role": "user", "content": prompt}], effort="low", max_tokens=4000, model=ai.STUDENT_MODEL):
                 parts.append(t)
                 yield t
         except Exception as e:
@@ -435,7 +494,7 @@ def api_advice():
 
     def gen():
         try:
-            yield from ai.stream_text(ai.SYSTEM_ADVICE, [{"role": "user", "content": prompt}], effort="low", max_tokens=4000)
+            yield from ai.stream_text(ai.SYSTEM_ADVICE, [{"role": "user", "content": prompt}], effort="low", max_tokens=4000, model=ai.STUDENT_MODEL)
         except Exception as e:
             yield "[[ERROR]]" + ai.friendly_error(e)
     return stream_response(gen())

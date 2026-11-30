@@ -223,6 +223,7 @@ def _add_runs(p, s):
 
 
 def _insert_after(par, d, kind, level, text, base_style):
+    from docx.shared import Pt
     from docx.text.paragraph import Paragraph
     from docx.oxml import OxmlElement
     new_p = OxmlElement("w:p")
@@ -231,14 +232,15 @@ def _insert_after(par, d, kind, level, text, base_style):
     if kind == "heading":
         np_.style = _style_or(d, f"Heading {min(level + 1, 4)}", base_style)
         _add_runs(np_, text)
-    elif kind in ("bullet", "number"):
-        style = _style_or(d, "List Bullet" if kind == "bullet" else "List Number", None)
-        if style:
-            np_.style = style
-            _add_runs(np_, text)
-        else:
-            np_.style = base_style
-            _add_runs(np_, ("• " if kind == "bullet" else "") + text)
+    elif kind == "bullet":  # dash bullets, never round black dots
+        np_.style = base_style
+        np_.paragraph_format.left_indent = Pt(18 * (level + 1))
+        np_.paragraph_format.first_line_indent = Pt(-12)
+        _add_runs(np_, "- " + text)
+    elif kind == "number":
+        style = _style_or(d, "List Number", None)
+        np_.style = style or base_style
+        _add_runs(np_, text)
     elif kind == "code":
         np_.style = base_style
         r = np_.add_run(text)
@@ -293,8 +295,20 @@ def _set_text(tf, value):
     for i, (kind, level, text) in enumerate(items):
         para = first if i == 0 else tf.add_paragraph()
         para.level = min(level, 4)
+        # no round bullet from the slide layout; list items are written with a dash instead
+        A = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
+        ppr = para._p.get_or_add_pPr()
+        for tag in ("buNone", "buChar", "buAutoNum", "buBlip"):
+            for old in ppr.findall(A + tag):
+                ppr.remove(old)
+        bu = ppr.makeelement(A + "buNone", {})
+        after = next((c for c in ppr if c.tag in (A + "tabLst", A + "defRPr", A + "extLst")), None)
+        if after is not None:
+            after.addprevious(bu)
+        else:
+            ppr.append(bu)
         run = para.add_run()
-        run.text = text
+        run.text = ("- " + text) if kind == "bullet" else text
         if rpr is not None:
             run._r.insert(0, copy.deepcopy(rpr))
         if kind == "heading":
@@ -503,6 +517,95 @@ def exam_docx(exam, course, questions, school="", with_key=True) -> bytes:
             r[0].text, r[1].text = str(i), L[q["answer"]]
             r[2].text = f"{q['level']} · {q['topic']}"
             r[3].text = q.get("explanation") or ""
+    buf = io.BytesIO()
+    d.save(buf)
+    return buf.getvalue()
+
+
+def qbank_docx(course, groups, levels, with_key=True, scope="", school="") -> bytes:
+    """Question bank as Word. groups: [(chapter title, [question dict with 'label'])]."""
+    import docx
+    from datetime import datetime
+    from docx.enum.text import WD_ALIGN_PARAGRAPH
+    from docx.shared import Pt, RGBColor
+    d = docx.Document()
+    d.styles["Normal"].font.name = "Times New Roman"
+    d.styles["Normal"].font.size = Pt(13)
+    for sec in d.sections:
+        sec.left_margin = sec.right_margin = Pt(56)
+
+    def center(t, bold=True, size=None):
+        p = d.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        r = p.add_run(t)
+        r.bold = bold
+        if size:
+            r.font.size = Pt(size)
+    total = sum(len(qs) for _, qs in groups)
+    if school:
+        center(school.upper(), size=12)
+    center("NGÂN HÀNG CÂU HỎI TRẮC NGHIỆM" + (" (KÈM ĐÁP ÁN)" if with_key else ""), size=15)
+    center(f"Học phần: {course['code']} – {course['name']}", bold=False)
+    center(f"{total} câu hỏi{(' · ' + scope) if scope else ''} · Xuất ngày {datetime.now():%d/%m/%Y}", bold=False, size=11)
+
+    # summary: chapter x level
+    t = d.add_table(rows=1, cols=len(levels) + 2)
+    t.style = "Table Grid"
+    for cell, h in zip(t.rows[0].cells, ["Chương", *levels, "Tổng"]):
+        cell.text = h
+        cell.paragraphs[0].runs[0].bold = True
+    for title, qs in groups:
+        r = t.add_row().cells
+        r[0].text = title
+        for i, lv in enumerate(levels):
+            r[i + 1].text = str(sum(1 for q in qs if q["level"] == lv))
+        r[-1].text = str(len(qs))
+    r = t.add_row().cells
+    r[0].text = "Tổng"
+    for i, lv in enumerate(levels):
+        r[i + 1].text = str(sum(1 for _, qs in groups for q in qs if q["level"] == lv))
+    r[-1].text = str(total)
+    for cell in r:
+        cell.paragraphs[0].runs[0].bold = True
+
+    L = "ABCD"
+    for title, qs in groups:
+        h = d.add_paragraph()
+        h.paragraph_format.space_before = Pt(14)
+        run = h.add_run(title.upper())
+        run.bold = True
+        run.font.size = Pt(14)
+        for q in qs:
+            p = d.add_paragraph()
+            p.paragraph_format.space_before = Pt(8)
+            p.paragraph_format.keep_with_next = True
+            p.add_run(f"Câu {q['label']} ").bold = True
+            meta = p.add_run(f"[{q['level']}{(' · ' + q['topic']) if q.get('topic') else ''}] ")
+            meta.italic = True
+            meta.font.size = Pt(11)
+            p.add_run(q["stem"])
+            for j, o in enumerate(q["options"]):
+                op = d.add_paragraph()
+                op.paragraph_format.left_indent = Pt(24)
+                op.paragraph_format.space_after = Pt(0)
+                right = with_key and j == q["answer"]
+                rr = op.add_run(f"{L[j]}. {o}" + ("  ✓" if right else ""))
+                if right:
+                    rr.bold = True
+                    rr.font.color.rgb = RGBColor(0x15, 0x80, 0x3D)
+            if with_key:
+                k = d.add_paragraph()
+                k.paragraph_format.left_indent = Pt(24)
+                k.add_run(f"Đáp án: {L[q['answer']]}. ").bold = True
+                if q.get("explanation"):
+                    k.add_run(q["explanation"])
+                errs = [(L[j], e) for j, e in enumerate(q.get("errors") or []) if e and j != q["answer"]]
+                if errs:
+                    e = d.add_paragraph()
+                    e.paragraph_format.left_indent = Pt(24)
+                    er = e.add_run("Phương án nhiễu: " + "; ".join(f"{a} – {x}" for a, x in errs))
+                    er.italic = True
+                    er.font.size = Pt(11)
     buf = io.BytesIO()
     d.save(buf)
     return buf.getvalue()

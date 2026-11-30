@@ -1,6 +1,7 @@
 """Flask app object, auth, course context, shared helpers and the account/course/home pages."""
 import os
 import random
+import re
 import secrets
 import sqlite3
 import string
@@ -108,8 +109,10 @@ def line_chart(points, height=140, ymax=10):
                   f'<polyline points="{path}" class="line"/>{dots}{labels}</svg>')
 
 
-def donut(items, unit=""):
-    """SVG donut chart with legend. items: list of (label, value). Colours follow fixed slot order (--s1..--s5)."""
+def donut(items, unit="", colors=None):
+    """SVG donut chart with legend. items: list of (label, value). colors: slot numbers (1 blue, 2 green, 3 amber,
+    4 red, 5 violet, 6 gray) per item; default is slot order."""
+    colors = colors or list(range(1, len(items) + 1))
     total = sum(v for _, v in items)
     if not total:
         return Markup('<div class="empty">Chưa có dữ liệu.</div>')
@@ -119,10 +122,10 @@ def donut(items, unit=""):
     for i, lbl, v in shown:
         frac = 100 * v / total
         seg = max(frac - gap, 0.3)
-        segs.append(f'<circle class="seg s{i + 1}" cx="21" cy="21" r="15.915" stroke-dasharray="{seg:.2f} {100 - seg:.2f}" '
+        segs.append(f'<circle class="seg s{colors[i]}" cx="21" cy="21" r="15.915" stroke-dasharray="{seg:.2f} {100 - seg:.2f}" '
                     f'stroke-dashoffset="{25 - pos:.2f}"><title>{escape(lbl)}: {v} {escape(unit)} ({frac:.0f}%)</title></circle>')
         pos += frac
-    legend = "".join(f'<li><i class="sw s{i + 1}"></i><span>{escape(lbl)}</span><b>{v}</b><small>{100 * v / total:.0f}%</small></li>'
+    legend = "".join(f'<li><i class="sw s{colors[i]}"></i><span>{escape(lbl)}</span><b>{v}</b><small>{100 * v / total:.0f}%</small></li>'
                      for i, (lbl, v) in enumerate(items))
     return Markup(f'<div class="donut"><svg viewBox="0 0 42 42" role="img" aria-label="Biểu đồ tròn">'
                   f'<circle class="track" cx="21" cy="21" r="15.915"/>{"".join(segs)}'
@@ -131,6 +134,17 @@ def donut(items, unit=""):
 
 
 app.jinja_env.globals.update(head=page_head, line_chart=line_chart, donut=donut, LEVELS=LEVELS)
+
+
+def _fromjson(v):
+    import json
+    try:
+        return json.loads(v or "[]")
+    except (TypeError, ValueError):
+        return []
+
+
+app.jinja_env.filters["fromjson"] = _fromjson
 
 
 # ---------------- auth & context ----------------
@@ -208,6 +222,32 @@ def csrf_protect():
             abort(400, "Phiên làm việc đã hết hạn, hãy tải lại trang.")
 
 
+def student_preview():
+    """True while a teacher is looking at the course through the student pages."""
+    u = current_user()
+    return bool(u) and u["role"] == "teacher" and bool(session.get("preview"))
+
+
+@app.before_request
+def leave_preview_on_teacher_pages():
+    # opening any teacher or admin page ends the student view, so the navigation always matches the page
+    ep = request.endpoint or ""
+    if session.get("preview") and (ep.startswith("t_") or ep in ("courses", "account")):
+        session.pop("preview", None)
+
+
+@app.route("/xem-nhu-sinh-vien", endpoint="student_view")
+def student_view():
+    u = current_user()
+    if not u or u["role"] != "teacher":
+        return redirect(url_for("home"))
+    if request.args.get("thoat"):
+        session.pop("preview", None)
+        return redirect(url_for("home"))
+    session["preview"] = 1
+    return redirect(url_for("home"))
+
+
 def course_structure(course_id):
     """[(chapter_row, [lesson_rows])] ordered."""
     db = get_db()
@@ -244,8 +284,17 @@ def inject():
     pending = 0
     if course and user["role"] == "teacher":
         pending = get_db().execute("SELECT COUNT(*) FROM questions WHERE course_id = ? AND status = 'pending'", (course["id"],)).fetchone()[0]
-    return dict(me=user, course=course, my_courses=user_courses(user) if user else [], csrf=session.get("csrf", ""),
-                ai_ok=ai.available(), LETTERS=LETTERS, placement_value=placement_value, nav_pending=pending,
+    open_exams = 0
+    if course and user and (user["role"] == "student" or student_preview()):
+        try:
+            from views_student import exam_state
+            for e in get_db().execute("SELECT * FROM exams WHERE course_id = ? AND published = 1", (course["id"],)):
+                st = exam_state(e, user["id"])
+                open_exams += 1 if st["open_att"] or (st["status"] == "mở" and not st["used"]) else 0
+        except Exception:
+            open_exams = 0
+    return dict(me=user, course=course, my_courses=user_courses(user) if user else [], csrf=session.get("csrf", ""), nav_open_exams=open_exams,
+                ai_ok=ai.available(), LETTERS=LETTERS, placement_value=placement_value, nav_pending=pending, preview=student_preview(),
                 structure=(lambda: course_structure(course["id"])) if course else (lambda: []))
 
 
@@ -324,8 +373,9 @@ def register():
                     flash("Mã lớp không đúng.")
                     return render_template("register.html", form=f)
             try:
-                cur = db.execute("INSERT INTO users (username, full_name, password_hash, role, student_code, created_at) VALUES (?,?,?,?,?,?)",
-                                 (username, f["full_name"].strip(), generate_password_hash(f["password"]), "student", f.get("student_code", "").strip(), now()))
+                cur = db.execute("INSERT INTO users (username, full_name, password_hash, role, student_code, created_at, class_name) VALUES (?,?,?,?,?,?,?)",
+                                 (username, f["full_name"].strip(), generate_password_hash(f["password"]), "student", f.get("student_code", "").strip(), now(),
+                                  " ".join(f.get("class_name", "").split())[:60]))
             except sqlite3.IntegrityError:
                 flash("Tên đăng nhập đã có người dùng.")
                 return render_template("register.html", form=f)
@@ -349,6 +399,18 @@ def logout():
 @app.route("/tai-khoan", methods=["GET", "POST"], endpoint="account")
 @login_required(course=False)
 def account():
+    if request.method == "POST" and request.form.get("action") == "profile":
+        user = current_user()
+        name = " ".join(request.form.get("full_name", "").split())[:80]
+        cls = " ".join(request.form.get("class_name", "").split())[:60]
+        if not name:
+            flash("Họ và tên không được để trống.")
+        else:
+            get_db().execute("UPDATE users SET full_name = ?, class_name = ? WHERE id = ?", (name, cls, user["id"]))
+            get_db().commit()
+            flash("Đã lưu thông tin cá nhân.")
+        nxt = request.form.get("next", "")
+        return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else url_for("account"))
     if request.method == "POST":
         user = current_user()
         if not check_password_hash(user["password_hash"], request.form["old"]):
@@ -423,8 +485,17 @@ def courses():
         elif action == "regen" and user["role"] == "teacher":
             if int(request.form["course_id"]) not in mine:
                 abort(404)
-            db.execute("UPDATE courses SET join_code = ? WHERE id = ?", (new_join_code(), request.form["course_id"]))
-            db.commit()
+            code = re.sub(r"\s+", "", request.form.get("join_code", "")).upper()
+            if not code:
+                code = new_join_code()
+            if not re.fullmatch(r"[A-Z0-9-]{4,16}", code):
+                flash("Mã lớp chỉ gồm chữ không dấu, số hoặc dấu gạch ngang, dài 4–16 ký tự.")
+            elif db.execute("SELECT 1 FROM courses WHERE join_code = ? AND id != ?", (code, request.form["course_id"])).fetchone():
+                flash(f"Mã lớp {code} đã được học phần khác dùng, hãy chọn mã khác.")
+            else:
+                db.execute("UPDATE courses SET join_code = ? WHERE id = ?", (code, request.form["course_id"]))
+                db.commit()
+                flash(f"Đã đổi mã lớp thành {code}. Link mời cũ không còn dùng được, hãy gửi link mới cho sinh viên.")
         elif action == "edit":
             f = request.form
             if f.get("code", "").strip() and f.get("name", "").strip() and valid_year(f.get("school_year", "")) and f.get("term") in TERMS:
@@ -456,7 +527,36 @@ def courses():
                                ORDER BY u.full_name"""):
             assigned.setdefault(r["course_id"], []).append(r)
     new = db.execute("SELECT * FROM courses WHERE id = ?", (request.args.get("moi", type=int),)).fetchone() if is_admin(user) else None
-    return render_template("courses.html", rows=rows, assigned=assigned, years=school_years(), terms=TERMS, new=new)
+    year_list, year_now = school_years()
+    f = dict(q=request.args.get("q", "").strip(), nam=request.args.get("nam", year_now if is_admin(user) else ""),
+             ky=request.args.get("ky", current_term() if is_admin(user) else ""))
+    stats = None
+    if is_admin(user):
+        # admin overview (like the reference demo): this term's courses, students in class, teachers, unassigned courses
+        in_term = [c for c, _ in rows if c["school_year"] == year_now and c["term"] == current_term()]
+        stats = dict(
+            term_label=f"{current_term()} {year_now}", term_courses=len(in_term),
+            prev_courses=sum(1 for c, _ in rows if c["school_year"] and c["school_year"] != year_now),
+            students=db.execute("SELECT COUNT(DISTINCT student_id) FROM enrollments").fetchone()[0],
+            new_students=db.execute("SELECT COUNT(*) FROM enrollments WHERE joined_at > ?", (now() - 7 * 86400,)).fetchone()[0],
+            teachers=db.execute("SELECT COUNT(*) FROM users WHERE role = 'teacher' AND id != ?", (user["id"],)).fetchone()[0],
+            busy=db.execute("SELECT COUNT(DISTINCT teacher_id) FROM course_teachers").fetchone()[0],
+            unassigned=sum(1 for c, _ in rows if not assigned.get(c["id"])),
+        )
+        def keep(c):
+            if f["q"] and f["q"].lower() not in f"{c['code']} {c['name']}".lower():
+                return False
+            if not c["school_year"]:
+                return True  # older courses without a school year are always shown
+            return (not f["nam"] or c["school_year"] == f["nam"]) and (not f["ky"] or c["term"] == f["ky"])
+        rows = [(c, n) for c, n in rows if keep(c)]
+    return render_template("courses.html", rows=rows, assigned=assigned, years=(year_list, year_now), terms=TERMS, new=new, f=f, stats=stats)
+
+
+def current_term():
+    """Kỳ 1: Aug–Dec, Kỳ 2: Jan–May, Kỳ phụ: Jun–Jul."""
+    m = datetime.now().month
+    return TERMS[0] if m >= 8 else TERMS[1] if m <= 5 else TERMS[2]
 
 
 @app.errorhandler(400)

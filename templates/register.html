@@ -1,16 +1,17 @@
 {% extends "base.html" %}
 {% block auth %}
-<div class="head"><div class="eyebrow s">Sinh viên</div><h2>Đăng ký tài khoản</h2><p class="sub">Nhập mã lớp giảng viên cung cấp để vào học phần ngay.</p></div>
+<div class="head"><h2>Tạo tài khoản sinh viên</h2><p class="sub">Nhập mã lớp giảng viên cung cấp để vào học phần ngay.</p></div>
+<div class="tabs"><a href="{{ url_for('login') }}">Đăng nhập</a><a class="on" href="{{ url_for('register') }}">Sinh viên đăng ký</a></div>
 <form class="panel" method="post">
   <input type="hidden" name="csrf" value="{{ csrf }}">
   <div class="field"><label for="full_name">Họ và tên</label><input id="full_name" name="full_name" type="text" value="{{ form.full_name }}" required></div>
   <div class="field"><label for="student_code">Mã sinh viên</label><input id="student_code" name="student_code" type="text" value="{{ form.student_code }}"></div>
+  <div class="field"><label for="class_name">Lớp</label><input id="class_name" name="class_name" type="text" value="{{ form.class_name }}" maxlength="60" required></div>
   <div class="field"><label for="username">Tên đăng nhập (chữ không dấu, viết liền)</label><input id="username" name="username" type="text" value="{{ form.username }}" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required></div>
   <div class="field"><label for="password">Mật khẩu (ít nhất 6 ký tự)</label><input id="password" name="password" type="password" autocomplete="new-password" required></div>
   <div class="field"><label for="password2">Nhập lại mật khẩu</label><input id="password2" name="password2" type="password" autocomplete="new-password" required></div>
   <label class="check small"><input type="checkbox" onclick="for (const id of ['password', 'password2']) document.getElementById(id).type = this.checked ? 'text' : 'password'"> Hiện mật khẩu</label>
   <div class="field"><label for="join_code">Mã lớp</label><input id="join_code" name="join_code" type="text" value="{{ form.join_code }}" placeholder="VD: K7Q2MZ"></div>
-  <button class="btn pri" type="submit" style="justify-content:center">Tạo tài khoản</button>
+  <button class="btn pri btn-block" type="submit" style="min-height:46px">Tạo tài khoản & vào lớp</button>
 </form>
-<p class="meta" style="text-align:center">Đã có tài khoản? <a href="{{ url_for('login') }}">Đăng nhập</a></p>
 {% endblock %}

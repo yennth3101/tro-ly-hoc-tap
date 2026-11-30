@@ -1,9 +1,17 @@
 {% extends "base.html" %}
 {% block main %}
 {{ head('s', 'Bài giảng', lec.title, lec.minutes ~ ' phút') }}
-<div class="row"><a class="btn sm" href="{{ url_for('s_library', chuong=lec.chapter_id) }}">← Danh sách tài liệu</a>
-  {% if me.role == 'teacher' %}<a class="btn sm" href="{{ url_for('t_lecture_edit', id=lec.id) }}">Sửa bài giảng</a>{% endif %}</div>
+<div class="row"><a class="btn sm" href="{{ url_for('s_library', tab='bai-giang') }}#l{{ lec.id }}">← Danh sách bài giảng</a>
+  {% if me.role == 'teacher' and not preview %}<a class="btn sm" href="{{ url_for('t_lecture_edit', id=lec.id) }}">Sửa bài giảng</a>{% endif %}
+  <span class="spacer"></span>{% if done %}<span class="chip t">✓ Đã đọc xong</span>{% endif %}</div>
 <article class="panel md reader">
   {% for k, sec in sections.items() %}{% if lec[k] and lec[k].strip() %}<h3>{{ sec[0] }}</h3>{{ lec[k]|md }}{% endif %}{% endfor %}
+  <div class="finish-box {{ 'ok' if done }}">
+    {% if done %}<div><b>✓ Bạn đã đọc xong bài giảng này.</b></div>
+      <div class="row" style="gap:8px"><form class="inline" method="post" action="{{ url_for('s_lecture_done', lid=lec.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn sm">Bỏ đánh dấu</button></form>
+        <a class="btn pri" href="{{ url_for('s_library', tab='bai-giang') }}">Về danh sách bài giảng</a></div>
+    {% else %}<div><b>Đọc xong bài giảng này?</b><div class="meta small">Bấm Hoàn thành để đánh dấu đã đọc xong.</div></div>
+      <form class="inline" method="post" action="{{ url_for('s_lecture_done', lid=lec.id) }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn pri">✓ Hoàn thành – đã đọc xong</button></form>{% endif %}
+  </div>
 </article>
 {% endblock %}

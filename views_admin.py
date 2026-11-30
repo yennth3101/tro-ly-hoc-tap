@@ -35,7 +35,8 @@ def t_teachers():
         f = request.form
         action = f.get("action", "create")
         if action == "create":
-            form = dict(full_name=f.get("full_name", "").strip(), username=f.get("username", "").strip().lower())
+            form = dict(full_name=f.get("full_name", "").strip(), username=f.get("username", "").strip().lower(),
+                        gender=f.get("gender") if f.get("gender") in ("nam", "nu") else "")
             pw = f.get("password", "")
             if not form["full_name"] or not form["username"]:
                 flash("Cần nhập họ tên và tên đăng nhập.")
@@ -46,8 +47,8 @@ def t_teachers():
             elif db.execute("SELECT 1 FROM users WHERE username = ?", (form["username"],)).fetchone():
                 flash("Tên đăng nhập này đã có người dùng, hãy chọn tên khác.")
             else:
-                db.execute("INSERT INTO users (username, full_name, password_hash, role, created_at) VALUES (?,?,?,?,?)",
-                           (form["username"], form["full_name"], generate_password_hash(pw), "teacher", now()))
+                db.execute("INSERT INTO users (username, full_name, password_hash, role, created_at, gender) VALUES (?,?,?,?,?,?)",
+                           (form["username"], form["full_name"], generate_password_hash(pw), "teacher", now(), form["gender"]))
                 db.commit()
                 flash(f"Đã tạo tài khoản giảng viên {form['full_name']} (tên đăng nhập: {form['username']}). "
                       "Phân công học phần cho giảng viên ở mục Phân công giảng dạy.")
@@ -63,7 +64,8 @@ def t_teachers():
                 elif db.execute("SELECT 1 FROM users WHERE username = ? AND id != ?", (user, t["id"])).fetchone():
                     flash("Tên đăng nhập này đã có người dùng, hãy chọn tên khác.")
                 else:
-                    db.execute("UPDATE users SET full_name = ?, username = ? WHERE id = ?", (name, user, t["id"]))
+                    gender = f.get("gender") if f.get("gender") in ("nam", "nu") else ""
+                    db.execute("UPDATE users SET full_name = ?, username = ?, gender = ? WHERE id = ?", (name, user, gender, t["id"]))
                     db.commit()
                     flash(f"Đã cập nhật thông tin {name} (tên đăng nhập: {user}).")
             elif action == "reset":
@@ -123,6 +125,9 @@ def t_assign():
         where.append("c.school_year = ?"); args.append(year)
     if term and year != "none":
         where.append("c.term = ?"); args.append(term)
+    if where and year != "none":
+        # courses created before school year / term existed are always listed, so none is ever missed
+        where = ["((" + " AND ".join(where) + ") OR c.school_year = '')"]
     courses = db.execute(f"""SELECT c.*, (SELECT COUNT(*) FROM enrollments e WHERE e.course_id = c.id) AS n_students FROM courses c
                              {('WHERE ' + ' AND '.join(where)) if where else ''} ORDER BY c.school_year DESC, c.term, c.code""", args).fetchall()
     teachers = db.execute("SELECT id, full_name, username FROM users WHERE role = 'teacher' AND id != ? ORDER BY full_name", (me["id"],)).fetchall()

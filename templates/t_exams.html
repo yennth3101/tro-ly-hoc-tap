@@ -1,14 +1,143 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block main %}
-{{ head('t', 'Đánh giá', 'Đề kiểm tra', 'Tạo đề theo ma trận chương × mức độ nhận thức từ các câu hỏi đã duyệt; đặt thời gian, số lượt làm, thời điểm mở/đóng; xuất đề và đáp án ra Word.') }}
-<div class="tabs"><a href="{{ url_for('t_questions') }}">Câu hỏi</a><a class="on" href="{{ url_for('t_exams') }}">Đề kiểm tra</a></div>
-<div><a class="btn pri" href="{{ url_for('t_exam_new') }}">Tạo đề kiểm tra</a></div>
-<div class="panel"><h3>Danh sách đề ({{ rows|length }})</h3>
-  {% if rows %}<div class="tbl-wrap"><table class="t"><thead><tr><th>Đề</th><th>Trạng thái</th><th>Sinh viên đã làm</th><th>Lượt nộp</th><th>Điểm TB</th><th>Thấp – cao</th><th></th></tr></thead><tbody>
-  {% for e in rows %}<tr><td><a href="{{ url_for('t_exam', eid=e.id) }}"><b>{{ e.title }}</b></a></td>
-    <td>{% if e.published %}<span class="chip s">Đã công bố</span>{% else %}<span class="chip off">Nháp</span>{% endif %}</td>
-    <td>{{ e.takers }}/{{ e.n_students }}</td><td>{{ e.n }}</td><td>{{ '%.1f'|format(e.avg) if e.avg is not none else '—' }}</td>
-    <td>{{ ('%.1f – %.1f'|format(e.lo, e.hi)) if e.lo is not none else '—' }}</td><td><a href="{{ url_for('t_exam', eid=e.id) }}">Chi tiết</a></td></tr>{% endfor %}
-  </tbody></table></div>{% else %}<div class="empty">Chưa có đề nào.</div>{% endif %}
+{% set chs = structure() %}
+<div class="pgx">
+<div class="page-head">
+  <div><div class="eyebrow">Đánh giá</div><h1>Đề kiểm tra</h1>
+    <p>Tạo đề theo ma trận mức độ từ ngân hàng câu hỏi đã duyệt. Chọn rút ngẫu nhiên cho từng sinh viên hoặc dùng một đề cố định cho cả lớp.</p></div>
+  <div class="actions"><a class="btn pri" href="{{ url_for('t_exams', id='moi') }}">+ Tạo đề mới</a></div>
 </div>
+
+<div class="grid g-side-main" style="grid-template-columns:400px minmax(0,1fr);align-items:start">
+  <!-- danh sách đề -->
+  <section class="card">
+    <div class="card-head"><div><h2>Danh sách đề</h2><p>{{ course.code }}{{ (' · ' ~ course.term ~ ' ' ~ course.school_year) if course.school_year }}</p></div></div>
+    {% if exams %}<div class="exam-list">{% for e in exams %}{% set i = info[e.id] %}
+      <a class="exam-item {{ 'on' if sel and e.id == sel.id }}" href="{{ url_for('t_exams', id=e.id) }}">
+        <div class="row between" style="flex-wrap:nowrap;align-items:flex-start"><b>{{ e.title }}</b><span class="badge {{ i.status[1] }}">{{ i.status[0] }}</span></div>
+        <div class="meta-row"><span>{{ icon('refresh', 14) if e.randomize else icon('clipboard', 14) }} {{ 'Ngẫu nhiên' if e.randomize else 'Cố định' }}</span>
+          <span>{{ icon('clock', 14) }} {{ (e.time_limit ~ ' phút') if e.time_limit else 'Không giới hạn' }}</span><span>{{ icon('help', 14) }} {{ i.n }} câu</span></div>
+        <div class="meta-row"><span>{{ icon('users', 14) }} {% if not e.published %}Chưa công bố{% elif i.att %}{{ i.stu }}/{{ enrolled }} bài nộp{% else %}Chưa có bài nộp{% endif %}</span>
+          <span>{{ icon('clock', 14) }} {% if e.closes_at and e.opens_at and e.opens_at > now_ts %}Mở {{ e.opens_at|dt }}{% elif e.closes_at %}Đóng {{ e.closes_at|dt }}{% elif e.opens_at and e.opens_at > now_ts %}Mở {{ e.opens_at|dt }}{% else %}Không giới hạn{% endif %}</span></div>
+      </a>{% endfor %}</div>
+    {% else %}<div class="empty">Chưa có đề nào. Bấm <b>Tạo đề mới</b>.</div>{% endif %}
+  </section>
+
+  <!-- soạn đề -->
+  <form method="post" action="{{ url_for('t_exam_save') }}" id="examForm" class="stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">{% if sel %}<input type="hidden" name="id" value="{{ sel.id }}">{% endif %}
+    {% set i = info[sel.id] if sel else None %}
+    <section class="card">
+      <div class="card-head" style="align-items:flex-start">
+        <div style="flex:1;min-width:240px">
+          <input name="title" class="title-input" value="{{ sel.title if sel else 'Đề kiểm tra mới' }}" aria-label="Tên đề" required>
+          {% if sel %}<div class="row mt-8" style="gap:6px"><span class="badge {{ i.status[1] }}">{{ i.status[0] }}</span>{% if sel.published %}<span class="badge">{{ i.stu }}/{{ enrolled }} bài nộp</span><span class="badge blue">{{ icon('eye', 13) }} Đã công bố</span>{% endif %}</div>{% endif %}
+        </div>
+        {% if sel %}<div class="row" style="gap:8px">
+          <a class="btn sm" href="{{ url_for('t_exam', eid=sel.id) }}">{{ icon('eye', 15) }} Xem bộ đề mẫu</a>
+          <details class="dropdown"><summary class="btn sm">{{ icon('upload', 15) }} Xuất Word {{ icon('chevdown', 13) }}</summary>
+            <div class="menu"><a href="{{ url_for('t_exam_docx', eid=sel.id) }}">Đề (không đáp án)</a><a href="{{ url_for('t_exam_docx', eid=sel.id, dap_an=1) }}">Đề kèm đáp án</a></div></details>
+        </div>{% endif %}
+      </div>
+      <div class="card-body stack" style="gap:18px">
+        <div>
+          <div class="label mb-8">Chế độ tạo đề</div>
+          <div class="grid g-2" style="gap:14px">
+            <label class="mode-pick"><input type="radio" name="mode" value="random" {{ 'checked' if not sel or sel.randomize }}><span class="mi">{{ icon('refresh', 20) }}</span>
+              <span><b>Ngẫu nhiên</b><span class="s">Mỗi sinh viên rút một bộ câu riêng từ ngân hàng, theo đúng ma trận.</span></span></label>
+            <label class="mode-pick"><input type="radio" name="mode" value="fixed" {{ 'checked' if sel and not sel.randomize }}><span class="mi">{{ icon('clipboard', 20) }}</span>
+              <span><b>Cố định</b><span class="s">Cả lớp làm cùng một đề; bạn có thể xem và thay từng câu.</span></span></label>
+          </div>
+        </div>
+        <div>
+          <div class="row between mb-8"><span class="label">Ma trận số câu theo chương × mức độ</span><span class="subtle">Số nhỏ bên dưới = câu đã duyệt có sẵn trong ngân hàng</span></div>
+          <div class="table-wrap mx">
+            <table class="table">
+              <thead><tr><th>Chương</th>{% for lv in LEVELS %}<th class="center"><span class="lvl lvl-{{ loop.index }}">{{ lv }}</span></th>{% endfor %}<th class="center">Tổng</th></tr></thead>
+              <tbody>
+              {% for ch, _ in chs %}{% set row = cm.get(ch.id, {}) %}
+                <tr data-row><td class="cell-title">{{ ch.title }}</td>
+                  {% for lv in LEVELS %}{% set av = avail.get((ch.id, lv), 0) %}
+                  <td class="center"><input type="number" class="mx-in" name="n_{{ ch.id }}_{{ loop.index0 }}" min="0" max="{{ av }}" value="{{ row.get(lv, 0) }}" data-lv="{{ loop.index0 }}" aria-label="{{ ch.title }} – {{ lv }}"><div class="avail">/ {{ av }} có sẵn</div></td>{% endfor %}
+                  <td class="center"><b class="row-tot">0</b></td></tr>
+              {% else %}<tr><td colspan="6" class="subtle">Chưa có chương nào. <a href="{{ url_for('t_structure') }}">Tạo cấu trúc học phần</a> trước.</td></tr>{% endfor %}
+              <tr class="tot"><td><b>Tổng</b></td>{% for lv in LEVELS %}<td class="center"><b class="col-tot" data-lv="{{ loop.index0 }}">0</b></td>{% endfor %}<td class="center"><b id="grand">0</b></td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <div class="grid g-2" style="align-items:start">
+      <section class="card">
+        <div class="card-head"><h2>{{ icon('settings', 18) }} Cài đặt làm bài</h2></div>
+        <div class="card-body stack" style="gap:16px">
+          <div class="form-grid">
+            <div class="field"><label for="tl">Thời gian làm bài (phút)</label><input id="tl" name="time_limit" type="number" min="0" value="{{ sel.time_limit if sel else 45 }}"><span class="help" id="perq"></span></div>
+            <div class="field"><label for="ma">Số lần làm tối đa</label><input id="ma" name="max_attempts" type="number" min="0" value="{{ sel.max_attempts if sel else 1 }}"><span class="help">Lấy điểm lần cao nhất. 0 = không giới hạn.</span></div>
+            <div class="field"><label for="oa">Giờ mở đề</label><input id="oa" name="opens_at" type="datetime-local" value="{{ sel.opens_at|dtlocal if sel and sel.opens_at }}"><span class="help">Bỏ trống = mở ngay khi công bố.</span></div>
+            <div class="field"><label for="ca">Giờ đóng đề</label><input id="ca" name="closes_at" type="datetime-local" value="{{ sel.closes_at|dtlocal if sel and sel.closes_at }}"><span class="help">Bỏ trống = không giới hạn.</span></div>
+          </div>
+          {% for name, label, help, on in [('shuffle_q', 'Tráo thứ tự câu hỏi', 'Mỗi sinh viên nhận thứ tự câu khác nhau.', not sel or sel.shuffle_q),
+                                            ('shuffle_opts', 'Tráo thứ tự đáp án', 'Phương án A–D được đảo riêng cho từng sinh viên.', not sel or sel.shuffle_opts),
+                                            ('show_answers', 'Hiện đáp án sau khi nộp', 'Sinh viên xem đáp án đúng và giải thích của từng câu.', not sel or sel.show_answers)] %}
+          <label class="switch"><input type="checkbox" name="{{ name }}" value="1" {{ 'checked' if on }}><span class="track"></span><span><b>{{ label }}</b><span class="s">{{ help }}</span></span></label>
+          {% endfor %}
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>{{ icon('bars', 18) }} Tóm tắt đề</h2></div>
+        <div class="card-body stack" style="gap:16px">
+          <div class="grid g-3" style="gap:10px">
+            <div><div class="stat-label">Tổng số câu</div><div class="stat-value" id="sumN">0</div></div>
+            <div><div class="stat-label">Điểm mỗi câu</div><div class="stat-value" id="sumP">—</div></div>
+            <div><div class="stat-label">Thang điểm</div><div class="stat-value">10</div></div>
+          </div>
+          <div><div class="label">Phân bố mức độ</div>
+            <div class="dist-bar mt-8">{% for lv in LEVELS %}<span class="lv{{ loop.index }}" data-lv="{{ loop.index0 }}"></span>{% endfor %}</div>
+            <ul class="dist-legend">{% for lv in LEVELS %}<li><i class="lv{{ loop.index }}"></i>{{ lv }}<b data-leg="{{ loop.index0 }}">0 câu</b></li>{% endfor %}</ul></div>
+          <div class="callout warn" id="ratioNote">{{ icon('check', 16) }}<span></span></div>
+        </div>
+        <div class="card-foot" style="justify-content:space-between">
+          <label class="switch"><input type="checkbox" name="published" value="1" {{ 'checked' if sel and sel.published }}><span class="track"></span><b>Công bố đề</b></label>
+          <div class="row" style="gap:8px"><button class="btn">Lưu</button><button class="btn pri" name="save_publish" value="1">{{ icon('arrow', 15) }} Lưu &amp; công bố</button></div>
+        </div>
+      </section>
+    </div>
+  </form>
+</div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const f = document.getElementById("examForm"), ins = [...f.querySelectorAll(".mx-in")];
+  const fmt = x => x.toLocaleString("vi-VN", { maximumFractionDigits: 3 });
+  const upd = () => {
+    const col = [0, 0, 0, 0];
+    f.querySelectorAll("tr[data-row]").forEach(tr => {
+      let t = 0;
+      tr.querySelectorAll(".mx-in").forEach(i => { const v = Math.max(0, +i.value || 0); t += v; col[+i.dataset.lv] += v; i.classList.toggle("over", v > +i.max); });
+      tr.querySelector(".row-tot").textContent = t;
+    });
+    const n = col.reduce((a, b) => a + b, 0);
+    f.querySelectorAll(".col-tot").forEach(b => b.textContent = col[+b.dataset.lv]);
+    document.getElementById("grand").textContent = n;
+    document.getElementById("sumN").textContent = n;
+    document.getElementById("sumP").textContent = n ? fmt(10 / n) : "—";
+    f.querySelectorAll(".dist-bar span").forEach(s => s.style.width = (n ? 100 * col[+s.dataset.lv] / n : 0) + "%");
+    f.querySelectorAll("[data-leg]").forEach(b => { const c = col[+b.dataset.leg]; b.textContent = `${c} câu · ${n ? Math.round(100 * c / n) : 0}%`; });
+    const tl = +document.getElementById("tl").value || 0;
+    document.getElementById("perq").textContent = n && tl ? `≈ ${Math.round(tl * 60 / n)} giây/câu` : "";
+    const ap = n ? Math.round(100 * (col[2] + col[3]) / n) : 0, note = document.getElementById("ratioNote");
+    note.querySelector("span").textContent = n ? `Tỉ lệ câu vận dụng ${ap}% — nên giữ trong khoảng 30–60%.` : "Nhập số câu cho từng chương và mức độ.";
+    note.className = "callout " + (n && ap >= 30 && ap <= 60 ? "ok" : "warn");
+  };
+  ins.forEach(i => i.addEventListener("input", upd));
+  document.getElementById("tl").addEventListener("input", upd);
+  upd();
+});
+</script>
 {% endblock %}

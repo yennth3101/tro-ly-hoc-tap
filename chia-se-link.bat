@@ -22,8 +22,45 @@ python -m venv .venv
 :have_venv
 if not exist .env copy .env.example .env >nul
 set TRUST_PROXY=1
-start "Tro ly hoc tap - MAY CHU (dung dong)" .venv\Scripts\python app.py run
-timeout /t 4 >nul
+
+rem 1) May chu: chi bat neu chua chay (cong 8000 con trong)
+netstat -ano | findstr /r /c:":8000 .*LISTENING" >nul
+if not errorlevel 1 goto :server_running
+start "Tro ly hoc tap - MAY CHU" cmd /c "%~dp0may-chu.bat"
+timeout /t 5 >nul
+goto :server_done
+:server_running
+echo May chu da dang chay, khong bat them.
+:server_done
+
+if not exist "%USERPROFILE%\.cloudflared\config.yml" goto :quick
+
+rem 2) Duong ham co dinh: neu da co mot duong ham dang chay thi khong bat them
+tasklist /fi "imagename eq cloudflared.exe" | find /i "cloudflared.exe" >nul
+if errorlevel 1 goto :start_tunnel
+echo Duong ham da dang chay. Link: https://eduassist.io.vn
+timeout /t 8
+exit /b
+:start_tunnel
+title Tro ly hoc tap - LINK CO DINH eduassist.io.vn (dung dong)
+echo.
+echo ================================================================
+echo  LINK CO DINH:  https://eduassist.io.vn
+echo  Giu ca hai cua so mo trong suot buoi hoc. Dong lai = tat link.
+echo  Neu duong ham bi ngat, cua so nay tu ket noi lai.
+echo ================================================================
+echo.
+:tunnel
+rem Xoa cac ket noi cu con treo tren Cloudflare (sau khi may ngu / tat dot ngot) roi ket noi moi
+timeout /t 5 >nul
+"%CF%" tunnel cleanup eduassist >nul 2>nul
+"%CF%" tunnel run eduassist
+echo.
+echo Duong ham vua bi ngat. Tu ket noi lai sau 5 giay...
+timeout /t 5 >nul
+goto :tunnel
+
+:quick
 echo.
 echo ================================================================
 echo  Dang tao link cong khai. Tim dong co dang:

@@ -1,28 +1,105 @@
 {% extends "base.html" %}
-{% from "_macros.html" import placement_select with context %}
+{% from "_icons.html" import icon %}
+{% macro fmt_dt(ts) %}{{ ts|dt }}{% endmacro %}
 {% block main %}
-{{ head('s', 'Đánh giá', 'Làm bài trắc nghiệm', 'Làm đề kiểm tra giảng viên giao hoặc tự luyện tập theo chương, bài học. Nộp bài là có kết quả ngay, kèm đáp án, giải thích và gợi ý tài liệu cần học lại.') }}
-{% if practice_open %}<div class="notice">Bạn có bài đang làm dở: <b>{{ practice_open.title }}</b>. <a href="{{ url_for('s_attempt', aid=practice_open.id) }}">Tiếp tục</a></div>{% endif %}
-<div class="panel"><h3>Đề kiểm tra</h3>
-  {% if exams %}<div class="list">{% for e, st, n in exams %}
-    <div class="item"><div class="body"><b>{{ e.title }}</b> {% if st.status == 'mở' %}<span class="chip t">Đang mở</span>{% else %}<span class="chip off">{{ st.status|capitalize }}</span>{% endif %}
-      <div class="meta small">{{ n }} câu · {{ (e.time_limit ~ ' phút') if e.time_limit else 'không giới hạn thời gian' }} · đã làm {{ st.used }}{{ ('/' ~ e.max_attempts) if e.max_attempts }} lượt
-        {% if e.closes_at %} · đóng lúc {{ e.closes_at|dt }}{% endif %}{% if st.best is not none %} · điểm cao nhất {{ '%.1f'|format(st.best) }}{% endif %}</div>
-      {% if e.description %}<div class="meta small">{{ e.description }}</div>{% endif %}</div>
-      {% if st.open_att %}<a class="btn pri sm" href="{{ url_for('s_attempt', aid=st.open_att) }}">Làm tiếp</a>
-      {% elif st.status == 'mở' %}<form class="inline" method="post" action="{{ url_for('s_exam_start', eid=e.id) }}" data-confirm="{{ ('Bắt đầu tính giờ ' ~ e.time_limit ~ ' phút? Bấm lần nữa') if e.time_limit else 'Bấm lần nữa để bắt đầu' }}"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="btn pri sm">Làm bài</button></form>{% endif %}
-    </div>{% endfor %}</div>
-  {% else %}<div class="empty">Chưa có đề kiểm tra nào được giao.</div>{% endif %}
+{% set chs = structure() %}
+<div class="pgx">
+<div class="page-head">
+  <div><div class="eyebrow">{{ course.code }} · {{ course.name }}</div><h1>Làm bài</h1>
+    <p>Làm đề kiểm tra giảng viên đã mở, hoặc tự tạo bài luyện tập từ ngân hàng câu hỏi của học phần.</p></div>
 </div>
-<form class="panel" method="post" action="{{ url_for('s_practice_start') }}"><h3>Tự luyện tập</h3>
-  <input type="hidden" name="csrf" value="{{ csrf }}">
-  {% if total %}
-  <div class="row">
-    <div class="field"><label for="placement">Nội dung</label>{{ placement_select('placement', empty='Toàn bộ học phần (' ~ total ~ ' câu)') }}</div>
-    <div class="field w140"><label for="level">Mức độ</label><select id="level" name="level"><option value="">Mọi mức độ</option>{% for lv in LEVELS %}<option>{{ lv }}</option>{% endfor %}</select></div>
-    <div class="field w140"><label for="n">Số câu</label><input id="n" name="n" type="number" min="1" max="40" value="10"></div>
-    <button class="btn pri">Bắt đầu luyện tập</button>
+{% if practice_open %}<div class="callout warn" style="margin-bottom:18px">{{ icon('clock', 18) }}<span style="flex:1">Bạn có bài luyện tập đang làm dở: <b>{{ practice_open.title }}</b>.</span><a class="btn sm pri" href="{{ url_for('s_attempt', aid=practice_open.id) }}">Làm tiếp</a></div>{% endif %}
+
+<div class="grid quiz-grid">
+  <div class="stack">
+    <!-- Đề đang mở -->
+    <section class="card">
+      <div class="card-head"><div><h2>{{ icon('clipboard', 20) }} Đề đang mở</h2><p>Hết giờ, hệ thống tự nộp bài.</p></div>{% if open_rows %}<span class="badge blue">{{ open_rows|length }} đề</span>{% endif %}</div>
+      {% if open_rows %}{% for e, st, n in open_rows %}
+      <div class="exam-open">
+        <span class="ex-ico">{{ icon('clipboard', 22) }}</span>
+        <div class="body">
+          <div class="row" style="gap:8px"><b class="ttl">{{ e.title }}</b><span class="badge green"><span class="dot"></span>{{ 'Đang làm' if st.open_att else 'Đang mở' }}</span></div>
+          <div class="meta-row big">
+            <span>{{ icon('clock', 16) }} {{ (e.time_limit ~ ' phút') if e.time_limit else 'Không giới hạn giờ' }}</span>
+            <span>{{ icon('help', 16) }} {{ n }} câu</span>
+            <span>{{ icon('refresh', 16) }} Đã làm {{ st.used }}{{ ('/' ~ e.max_attempts) if e.max_attempts }} lần</span>
+          </div>
+          <div class="meta-row big"><span>{{ icon('calendar', 16) }} {{ ('Đóng ' ~ e.closes_at|dt) if e.closes_at else 'Không giới hạn thời gian đóng' }}</span></div>
+          <p class="subtle mt-8">
+            {% if st.best is not none %}Điểm cao nhất: <b style="color:var(--text)">{{ ('%.1f'|format(st.best)).replace('.', ',') }}</b>{{ ' · được xem đáp án sau khi nộp' if e.show_answers else '' }}.
+            {% elif e.randomize %}Mỗi sinh viên nhận bộ câu hỏi riêng{{ ', thứ tự câu và đáp án được tráo' if e.shuffle_q and e.shuffle_opts else (', thứ tự câu được tráo' if e.shuffle_q else '') }}.
+            {% else %}Cả lớp làm cùng một đề{{ ', thứ tự câu và đáp án được tráo' if e.shuffle_q and e.shuffle_opts else '' }}.{% endif %}
+            {% if e.description %}<br>{{ e.description }}{% endif %}</p>
+        </div>
+        <div class="act">
+          {% if e.closes_at %}{% set days = ((e.closes_at - now_ts) / 86400)|round(0, 'ceil')|int %}<span class="left {{ 'urgent' if days <= 2 }}">{{ ('Còn ' ~ days ~ ' ngày') if days > 1 else 'Đóng hôm nay' }}</span>{% endif %}
+          {% if st.open_att %}<a class="btn pri" href="{{ url_for('s_attempt', aid=st.open_att) }}">{{ icon('arrow', 16) }} Làm tiếp</a>
+          {% else %}<form method="post" action="{{ url_for('s_exam_start', eid=e.id) }}" data-confirm="{{ ('Bắt đầu tính giờ ' ~ e.time_limit ~ ' phút? Bấm lần nữa') if e.time_limit else 'Bấm lần nữa để bắt đầu' }}">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            {% if st.used %}<button class="btn">{{ icon('refresh', 16) }} Làm lại</button>{% else %}<button class="btn pri">{{ icon('play', 16) }} Bắt đầu</button>{% endif %}</form>{% endif %}
+        </div>
+      </div>
+      {% endfor %}
+      {% else %}<div class="empty">Hiện chưa có đề nào đang mở.</div>{% endif %}
+    </section>
+
+    <!-- Sắp mở & đã đóng -->
+    {% if other_rows %}<section class="card">
+      <div class="card-head"><h2>{{ icon('clock', 20) }} Sắp mở &amp; đã đóng</h2></div>
+      {% for e, st, n in other_rows %}
+      <div class="exam-other">
+        <span class="lock">{{ icon('lock', 17) }}</span>
+        <div class="body"><b>{{ e.title }}</b>
+          <div class="subtle">{{ (e.time_limit ~ ' phút · ') if e.time_limit }}{{ n }} câu ·
+            {% if st.status == 'chưa mở' %}mở lúc {{ e.opens_at|dt }}{% elif st.status == 'đã đóng' %}đã đóng {{ e.closes_at|dt }}{% else %}đã dùng hết {{ e.max_attempts }} lần làm{% endif %}
+            {% if st.best is not none %} · điểm cao nhất {{ ('%.1f'|format(st.best)).replace('.', ',') }}{% endif %}</div></div>
+        <span class="badge {{ 'amber' if st.status == 'chưa mở' else '' }}">{{ 'Sắp mở' if st.status == 'chưa mở' else ('Đã đóng' if st.status == 'đã đóng' else 'Hết lượt') }}</span>
+      </div>
+      {% endfor %}
+    </section>{% endif %}
   </div>
-  {% else %}<div class="empty">Học phần chưa có câu hỏi luyện tập.</div>{% endif %}
-</form>
+
+  <!-- Tự tạo bài luyện tập -->
+  <form class="card practice" method="post" action="{{ url_for('s_practice_start') }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <div class="card-head"><div><h2>{{ icon('spark', 20) }} Tự tạo bài luyện tập</h2><p>Câu hỏi rút từ ngân hàng đã được giảng viên duyệt.</p></div></div>
+    {% if total %}
+    <div class="card-body stack" style="gap:16px">
+      <div class="field"><label for="pc">Chương</label>
+        <select id="pc" name="chuong"><option value="">(Cả học phần · {{ total }} câu)</option>
+          {% for ch, _ in chs %}{% if avail.get(ch.id) %}<option value="{{ ch.id }}">{{ ch.title }} ({{ avail.get(ch.id) }} câu)</option>{% endif %}{% endfor %}</select></div>
+      <div class="field"><label for="pb">Bài học</label>
+        <select id="pb" name="bai"><option value="">(Cả chương)</option>
+          {% for ch, lessons in chs %}{% for l in lessons %}{% if lavail.get(l.id) %}<option value="{{ l.id }}" data-ch="{{ ch.id }}">{{ l.title }} ({{ lavail.get(l.id) }} câu)</option>{% endif %}{% endfor %}{% endfor %}</select></div>
+      <div class="field"><label>Số câu</label>
+        <div class="row" style="gap:8px" role="radiogroup" aria-label="Số câu">{% for k in [10, 20, 30, 40] %}<label class="pill"><input type="radio" name="n" value="{{ k }}" {{ 'checked' if k == 10 }}><span>{{ k }}</span></label>{% endfor %}</div></div>
+      <div class="field"><label>Mức độ <span class="subtle" style="font-weight:400">· bỏ trống = mọi mức độ</span></label>
+        <div class="grid g-2" style="gap:10px">{% for lv in LEVELS %}<label class="lv-check"><input type="checkbox" name="levels" value="{{ lv }}"><span>{{ lv }}</span></label>{% endfor %}</div></div>
+      <div class="row" style="gap:10px;flex-wrap:nowrap">
+        <label class="switch"><input type="checkbox" name="timer" value="1" id="timer" checked><span class="track"></span><b>Hẹn giờ</b></label>
+        <select name="minutes" id="minutes" class="select" style="width:auto" aria-label="Số phút">{% for m in [10, 15, 20, 30, 45, 60] %}<option value="{{ m }}" {{ 'selected' if m == 30 }}>{{ m }} phút</option>{% endfor %}</select>
+      </div>
+      <button class="btn pri violet-btn btn-block">{{ icon('spark', 17) }} Tạo bài luyện</button>
+      <p class="subtle" style="margin:0">Nếu ngân hàng không đủ câu theo lựa chọn, bài sẽ gồm tất cả câu phù hợp hiện có.</p>
+    </div>
+    {% else %}<div class="card-body"><div class="empty">Học phần chưa có câu hỏi luyện tập.</div></div>{% endif %}
+  </form>
+</div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const pc = document.getElementById("pc"), pb = document.getElementById("pb");
+  const sync = () => {
+    [...pb.options].forEach(o => { if (o.value) o.hidden = !pc.value || o.dataset.ch !== pc.value; });
+    if (pb.selectedOptions[0]?.hidden) pb.value = "";
+    pb.disabled = !pc.value;
+  };
+  pc?.addEventListener("change", sync); if (pc) sync();
+  const t = document.getElementById("timer"), m = document.getElementById("minutes");
+  t?.addEventListener("change", () => m.disabled = !t.checked);
+});
+</script>
 {% endblock %}

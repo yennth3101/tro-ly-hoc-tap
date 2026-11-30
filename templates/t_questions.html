@@ -1,81 +1,181 @@
 {% extends "base.html" %}
 {% from "_macros.html" import placement_select with context %}
+{% from "_icons.html" import icon %}
 {% block main %}
-{{ head('t', 'Đánh giá', 'Ngân hàng câu hỏi', 'AI tạo câu hỏi trắc nghiệm từ tài liệu; giảng viên duyệt và chỉnh sửa. Mỗi câu được phân loại theo chương, chủ đề, thành phần kiến thức/kỹ năng và mức độ nhận thức, có đáp án, giải thích và mô tả lỗi của từng phương án nhiễu.') }}
-<div class="tabs"><a class="on" href="{{ url_for('t_questions') }}">Câu hỏi</a><a href="{{ url_for('t_exams') }}">Đề kiểm tra</a></div>
-{% if pending %}<div class="notice"><b>{{ pending }} câu chờ duyệt.</b> <a href="{{ url_for('t_questions', tt='pending') }}">Xem danh sách chờ duyệt</a> · câu chưa duyệt không được dùng trong đề và bài luyện tập.</div>{% endif %}
-
-<div class="grid2">
-  <div class="panel"><h3>Số câu đã duyệt theo chương × mức độ</h3>
-    <div class="tbl-wrap"><table class="t matrix"><thead><tr><th>Chương</th>{% for lv in LEVELS %}<th>{{ lv }}</th>{% endfor %}<th>Tổng</th></tr></thead><tbody>
-      {% for ch, _ in structure() %}{% set ns = namespace(t=0) %}<tr><td>{{ ch.title }}</td>{% for lv in LEVELS %}{% set n = matrix.get((ch.id, lv), 0) %}{% set ns.t = ns.t + n %}<td>{{ n or '·' }}</td>{% endfor %}<td><b>{{ ns.t }}</b></td></tr>{% endfor %}
-      {% set ns = namespace(t=0) %}<tr><td class="meta">Chưa phân loại</td>{% for lv in LEVELS %}{% set n = matrix.get((None, lv), 0) %}{% set ns.t = ns.t + n %}<td>{{ n or '·' }}</td>{% endfor %}<td>{{ ns.t }}</td></tr>
-    </tbody></table></div>
-    <div><a class="btn" href="{{ url_for('t_question_edit') }}">Thêm câu hỏi thủ công</a> <a class="btn" href="{{ url_for('t_exam_new') }}">Tạo đề kiểm tra</a></div>
+{% set lvn = {'Nhận biết': 1, 'Thông hiểu': 2, 'Vận dụng': 3, 'Vận dụng cao': 4} %}
+<div class="pgx">
+<div class="page-head">
+  <div><div class="eyebrow">{{ course.code }} · {{ course.name }}</div><h1>Ngân hàng câu hỏi</h1>
+    <p>Câu hỏi trắc nghiệm theo chương/bài và mức độ nhận thức. Câu do AI tạo chỉ dùng được trong đề kiểm tra sau khi bạn duyệt.</p></div>
+  <div class="actions">
+    <details class="dropdown"><summary class="btn">{{ icon('download', 16) }} Xuất Word {{ icon('chevdown', 13) }}</summary>
+      <div class="menu"><div class="menu-label">Theo bộ lọc đang chọn</div>
+        <a href="{{ url_for('t_questions_docx', dap_an=1, **f) }}">Kèm đáp án, giải thích</a>
+        <a href="{{ url_for('t_questions_docx', **f) }}">Chỉ câu hỏi (không đáp án)</a></div></details>
+    <a class="btn" href="{{ url_for('t_question_edit') }}">+ Thêm thủ công</a>
+    <button class="btn ai" type="button" data-open="modal-ai">{{ icon('spark', 16) }} AI tạo câu hỏi</button>
   </div>
-  <form class="panel" id="gen"><h3>AI tạo câu hỏi từ tài liệu</h3>
-    <div class="field"><label for="g-place">Chương / bài học (AI đọc tài liệu trong kho tri thức thuộc phần này)</label>{{ placement_select('placement', id='g-place', empty='') }}</div>
-    <div class="row">{% for lv in LEVELS %}<div class="field"><label for="n_{{ loop.index0 }}">{{ lv }}</label><input id="n_{{ loop.index0 }}" name="n_{{ loop.index0 }}" type="number" min="0" max="50" value="{{ [10, 10, 10, 5][loop.index0] }}"></div>{% endfor %}</div>
-    <div class="field"><label for="topics">Chủ đề ưu tiên (tuỳ chọn)</label><input id="topics" name="topics" type="text" placeholder="VD: điều kiện ghép, if lồng nhau"></div>
-    <p class="meta small" id="g-est"></p>
-    <div class="progressbar" id="g-bar" hidden><div style="width:0%"></div></div>
-    <div class="row"><button class="btn ai" id="g-run" {{ 'disabled' if not ai_ok }}>Tạo câu hỏi</button><span class="meta small" id="g-st">{{ 'Câu hỏi AI tạo sẽ vào danh sách chờ duyệt. Tối đa 50 câu mỗi mức độ một lần.' if ai_ok else 'AI chưa được cấu hình trên máy chủ.' }}</span></div>
-  </form>
 </div>
 
-<form class="panel" method="get">
-  <div class="row">
-    <div class="field"><label for="f-ch">Chương</label><select id="f-ch" name="chuong"><option value="">Tất cả</option><option value="none" {{ 'selected' if f.chuong == 'none' }}>Chưa phân loại</option>{% for ch, _ in structure() %}<option value="{{ ch.id }}" {{ 'selected' if f.chuong == ch.id|string }}>{{ ch.title }}</option>{% endfor %}</select></div>
-    <div class="field"><label for="f-lv">Mức độ</label><select id="f-lv" name="muc"><option value="">Tất cả</option>{% for lv in LEVELS %}<option {{ 'selected' if f.muc == lv }}>{{ lv }}</option>{% endfor %}</select></div>
-    <div class="field"><label for="f-ty">Loại</label><select id="f-ty" name="loai"><option value="">Tất cả</option>{% for t in ['Kiến thức', 'Kỹ năng'] %}<option {{ 'selected' if f.loai == t }}>{{ t }}</option>{% endfor %}</select></div>
-    <div class="field"><label for="f-tt">Trạng thái</label><select id="f-tt" name="tt"><option value="">Tất cả</option><option value="pending" {{ 'selected' if f.tt == 'pending' }}>Chờ duyệt</option><option value="approved" {{ 'selected' if f.tt == 'approved' }}>Đã duyệt</option></select></div>
-    <div class="field"><label for="f-q">Tìm</label><input id="f-q" name="q" type="text" value="{{ f.q or '' }}" placeholder="nội dung, chủ đề…"></div>
-    <button class="btn">Lọc</button>
-  </div>
-</form>
+<div class="grid g-4">
+  <div class="card stat"><div class="stat-ico">{{ icon('help') }}</div><div><div class="stat-label">Tổng số câu</div><div class="stat-value">{{ stats.total }}</div><div class="stat-delta">{{ stats.chapters }} chương · {{ stats.lessons }} bài</div></div></div>
+  <div class="card stat"><div class="stat-ico green">{{ icon('check') }}</div><div><div class="stat-label">Đã duyệt</div><div class="stat-value">{{ stats.approved }}</div><div class="stat-delta">Dùng được trong đề</div></div></div>
+  <a class="card stat" href="{{ url_for('t_questions', tt='pending') }}"><div class="stat-ico violet">{{ icon('spark') }}</div><div><div class="stat-label">AI tạo · chờ duyệt</div><div class="stat-value">{{ stats.pending }}</div><div class="stat-delta" style="color:var(--ai-c)">Cần rà soát trước khi dùng</div></div></a>
+  <div class="card stat"><div class="stat-ico amber">{{ icon('target') }}</div><div><div class="stat-label">Tỉ lệ sai trung bình</div><div class="stat-value">{{ (stats.wrong_rate ~ '%') if stats.wrong_rate is not none else '—' }}</div><div class="stat-delta">Từ {{ '{:,}'.format(stats.answers).replace(',', '.') }} lượt trả lời</div></div></div>
+</div>
 
-<form class="panel" method="post" action="{{ url_for('t_questions_bulk') }}" id="bulk">
-  <input type="hidden" name="csrf" value="{{ csrf }}">
-  <div class="row"><h3 class="spacer">{{ rows|length }} câu hỏi</h3><label class="check small"><input type="checkbox" onclick="document.querySelectorAll('#bulk input[name=ids]').forEach(c => c.checked = this.checked)"> Chọn tất cả</label></div>
-  {% if rows %}<div class="list">{% for r, q in rows %}
-    <div class="item"><input type="checkbox" name="ids" value="{{ q.id }}" aria-label="Chọn câu {{ loop.index }}">
-      <div class="body">
-        <div>{% if q.status == 'pending' %}<span class="chip bad">Chờ duyệt</span>{% else %}<span class="chip t">Đã duyệt</span>{% endif %}
-          <span class="chip">{{ q.level }}</span> <span class="chip">{{ q.skill_type }}</span> {% if q.source == 'ai' %}<span class="chip ex">AI</span>{% endif %}</div>
-        <b>{{ q.stem }}</b>
-        <ul class="opts">{% for o in q.options %}<li class="{{ 'ok' if loop.index0 == q.answer }}"><b>{{ LETTERS[loop.index0] }}.</b> <span>{{ o }}</span>{% if loop.index0 == q.answer %}<em>✓ Đáp án đúng</em>{% endif %}</li>{% endfor %}</ul>
-        <div class="meta small">{{ r.chapter or 'Chưa phân loại' }} · Chủ đề: {{ q.topic or '—' }} · Thành phần: {{ q.component or '—' }}{% if r.used %} · đã dùng {{ r.used }} lần, sai {{ (100 * r.wrong / r.used)|round|int }}%{% endif %}</div>
-      </div>
-      <a class="btn sm" href="{{ url_for('t_question_edit', id=q.id) }}">{{ 'Duyệt / sửa' if q.status == 'pending' else 'Sửa' }}</a>
-    </div>{% endfor %}</div>
-  <div class="row">
-    <span class="meta">Với các câu đã chọn:</span>
-    <button class="btn sm pri" name="action" value="approve">Duyệt</button>
-    <button class="btn sm" name="action" value="unapprove">Chuyển về chờ duyệt</button>
-    <span class="field" style="flex:0 1 200px">{{ placement_select('placement', id='bulk-place') }}</span><button class="btn sm" name="action" value="move">Chuyển chương/bài</button>
-    <span class="field" style="flex:0 1 150px"><select name="level" aria-label="Mức độ mới">{% for lv in LEVELS %}<option>{{ lv }}</option>{% endfor %}</select></span><button class="btn sm" name="action" value="level">Đổi mức độ</button>
-    <button class="btn sm danger" name="action" value="delete" onclick="return this.dataset.ok ? true : (this.dataset.ok = 1, this.textContent = 'Bấm lần nữa để xoá', false)">Xoá</button>
+<div data-tabs>
+  <div class="tabs" role="tablist">
+    <button class="tab {{ 'on' if tab not in ['matrix', 'stats'] }}" type="button" data-tab="p-list">{{ icon('list', 16) }} Danh sách câu hỏi</button>
+    <button class="tab {{ 'on' if tab == 'matrix' }}" type="button" data-tab="p-matrix">{{ icon('grid', 16) }} Ma trận chương × mức độ</button>
+    <button class="tab {{ 'on' if tab == 'stats' }}" type="button" data-tab="p-stats">{{ icon('bars', 16) }} Thống kê tỉ lệ sai</button>
   </div>
-  {% else %}<div class="empty">Không có câu hỏi phù hợp.</div>{% endif %}
-</form>
+
+  <!-- ===== Danh sách ===== -->
+  <div class="tab-panel {{ 'on' if tab not in ['matrix', 'stats'] }}" id="p-list">
+    <section class="card">
+      <form class="toolbar" method="get">
+        <label class="search">{{ icon('search', 16) }}<input name="q" value="{{ f.q or '' }}" placeholder="Tìm nội dung, chủ đề, thành phần…" aria-label="Tìm câu hỏi"></label>
+        <select name="chuong" class="select" aria-label="Chương" onchange="this.form.submit()"><option value="">Mọi chương</option><option value="none" {{ 'selected' if f.chuong == 'none' }}>Chưa phân loại</option>{% for ch, _ in structure() %}<option value="{{ ch.id }}" {{ 'selected' if f.chuong == ch.id|string }}>{{ ch.title }}</option>{% endfor %}</select>
+        <select name="muc" class="select" aria-label="Mức độ" onchange="this.form.submit()"><option value="">Mọi mức độ</option>{% for lv in LEVELS %}<option {{ 'selected' if f.muc == lv }}>{{ lv }}</option>{% endfor %}</select>
+        <select name="tt" class="select" aria-label="Trạng thái" onchange="this.form.submit()"><option value="">Mọi trạng thái</option><option value="pending" {{ 'selected' if f.tt == 'pending' }}>Chờ duyệt</option><option value="approved" {{ 'selected' if f.tt == 'approved' }}>Đã duyệt</option></select>
+        <span class="subtle" style="margin-left:auto">{{ rows|length }} câu đang hiển thị</span>
+      </form>
+      <form method="post" action="{{ url_for('t_questions_bulk') }}" id="bulk">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <div class="bulkhead">
+          <label class="check"><input type="checkbox" id="chkAll"> Chọn tất cả câu đang hiển thị</label>
+          <span style="flex:1"></span>
+          {% if rows|selectattr('1.status', 'equalto', 'pending')|list %}<button class="btn btn-ghost sm" name="action" value="approve" id="approveAll">{{ icon('check', 15) }} Duyệt tất cả câu AI đang hiển thị</button>{% endif %}
+        </div>
+        <div class="bulkbar" id="bulkbar">
+          <span><b id="nSel">0</b> câu đã chọn</span>
+          <button class="btn pri sm" name="action" value="approve">Duyệt</button>
+          <button class="btn sm" name="action" value="unapprove">Về chờ duyệt</button>
+          <span style="flex:0 1 200px">{{ placement_select('placement', id='bulk-place') }}</span><button class="btn sm" name="action" value="move">Chuyển chương</button>
+          <span style="flex:0 1 150px"><select name="level" aria-label="Mức độ mới">{% for lv in LEVELS %}<option>{{ lv }}</option>{% endfor %}</select></span><button class="btn sm" name="action" value="level">Đổi mức độ</button>
+          <button class="btn danger sm" name="action" value="delete" onclick="return this.dataset.ok ? true : (this.dataset.ok = 1, this.textContent = 'Bấm lần nữa để xoá', false)">Xoá</button>
+        </div>
+        {% if rows %}{% for r, q in rows %}
+        <article class="q-card {{ 'pending' if q.status == 'pending' }}">
+          <div class="q-head"><input type="checkbox" name="ids" value="{{ q.id }}" data-st="{{ q.status }}" aria-label="Chọn câu {{ labels.get(q.id) }}"><span class="q-num">{{ labels.get(q.id, loop.index) }}</span><div class="q-text">{{ q.stem }}</div>
+            {% if q.status == 'pending' %}<span class="badge ai">{{ icon('spark', 13) }} Chờ duyệt</span>{% else %}<span class="badge green">✓ Đã duyệt</span>{% endif %}</div>
+          <ul class="opts">{% for o in q.options %}<li class="{{ 'correct' if loop.index0 == q.answer }}"><b>{{ LETTERS[loop.index0] }}.</b><span>{{ o }}</span><span class="why">{{ '✓ Đáp án đúng' if loop.index0 == q.answer else (('Lỗi: ' ~ q.errors[loop.index0]) if q.errors[loop.index0] else '') }}</span></li>{% endfor %}</ul>
+          {% if q.explanation %}<details class="q-explain"><summary>Giải thích &amp; phân tích phương án nhiễu</summary><div class="box"><p><b>Giải thích:</b> {{ q.explanation }}</p></div></details>{% endif %}
+          <div class="q-meta"><span class="lvl lvl-{{ lvn.get(q.level, 1) }}">{{ q.level }}</span><span class="badge">{{ r.chapter or 'Chưa phân loại' }}</span>{% if q.topic %}<span class="badge blue">{{ q.topic }}</span>{% endif %}{% if q.component %}<span class="badge">{{ q.component }}</span>{% endif %}<span class="badge {{ 'amber' if q.skill_type == 'Kỹ năng' }}">{{ q.skill_type }}</span>
+            {% if r.used %}{% set wr = (100 * r.wrong / r.used)|round|int %}<span class="wr" title="Tỉ lệ sinh viên trả lời sai">Sai {{ wr }}%<span class="progress thin {{ 'red' if wr >= 50 else 'amber' if wr >= 30 else 'green' }}"><span style="width:{{ wr }}%"></span></span></span>{% else %}<span class="wr">Chưa có lượt trả lời</span>{% endif %}</div>
+          <div class="q-actions"><a class="btn {{ 'pri' if q.status == 'pending' }} sm" href="{{ url_for('t_question_edit', id=q.id) }}">{{ icon('pen', 14) }} {{ 'Duyệt / sửa' if q.status == 'pending' else 'Sửa' }}</a></div>
+        </article>{% endfor %}
+        {% else %}<div class="empty">Không có câu hỏi phù hợp.</div>{% endif %}
+      </form>
+    </section>
+  </div>
+
+  <!-- ===== Ma trận ===== -->
+  <div class="tab-panel {{ 'on' if tab == 'matrix' }}" id="p-matrix">
+    {% set chs = structure() %}
+    {% set ns = namespace(mx=1, tot=0, lvt={}, weak=[]) %}
+    {% for ch, _ in chs %}{% for lv in LEVELS %}{% set ns.mx = [ns.mx, matrix.get((ch.id, lv), 0)]|max %}{% endfor %}{% endfor %}
+    <section class="card">
+      <div class="card-head"><div><h2>Ma trận chương × mức độ</h2><p>Chỉ tính câu đã duyệt · màu đậm = nhiều câu. Dùng để kiểm tra độ phủ trước khi tạo đề.</p></div>
+        <div class="legend-scale"><span>Ít</span><i class="h1"></i><i class="h2"></i><i class="h3"></i><i class="h4"></i><span>Nhiều</span></div></div>
+      <div class="table-wrap">
+        <table class="table matrix">
+          <thead><tr><th>Chương</th>{% for lv in LEVELS %}<th class="center"><span class="lvl lvl-{{ loop.index }}">{{ lv }}</span></th>{% endfor %}<th class="center">Tổng</th><th class="center">Chờ duyệt</th></tr></thead>
+          <tbody>
+          {% set totals = [0, 0, 0, 0] %}
+          {% for ch, _ in chs %}{% set rs = namespace(t=0) %}
+            <tr><td class="cell-title">{{ ch.title }}</td>
+              {% for lv in LEVELS %}{% set n = matrix.get((ch.id, lv), 0) %}{% set rs.t = rs.t + n %}{% set _ = totals.__setitem__(loop.index0, totals[loop.index0] + n) %}
+                {% if lv == 'Vận dụng cao' and n < 4 %}{% set ns.weak = ns.weak + [(ch.title, n)] %}{% endif %}
+                <td class="cell h{{ 0 if not n else ([1, (4 * n / ns.mx)|round(0, 'ceil')|int]|max) }}">{{ n }}</td>{% endfor %}
+              <td class="cell"><b>{{ rs.t }}</b></td>
+              <td class="cell">{% if pend_ch.get(ch.id) %}<a class="badge ai" href="{{ url_for('t_questions', chuong=ch.id, tt='pending') }}">{{ pend_ch.get(ch.id) }}</a>{% else %}<span class="subtle">–</span>{% endif %}</td></tr>
+          {% endfor %}
+          {% set gt = totals|sum %}
+          <tr class="tot"><td><b>Tổng</b></td>{% for t in totals %}<td class="cell"><b>{{ t }}</b></td>{% endfor %}<td class="cell"><b>{{ gt }}</b></td><td class="cell">{% if stats.pending %}<span class="badge ai">{{ stats.pending }}</span>{% endif %}</td></tr>
+          <tr class="tot subtle"><td>Tỉ lệ</td>{% for t in totals %}<td class="cell">{{ ((100 * t / gt)|round|int ~ '%') if gt else '—' }}</td>{% endfor %}<td class="cell">{{ '100%' if gt else '—' }}</td><td></td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    {% if ns.weak %}{% set w = ns.weak[0] %}
+    <div class="callout warn mt-16">{{ icon('alert') }}<span>{{ w[0] }} mới có <b>{{ w[1] }} câu Vận dụng cao</b>{% if ns.weak|length > 1 %} (và {{ ns.weak|length - 1 }} chương khác cũng ít){% endif %}. Nếu đề cần nhiều câu VDC/chương ở chế độ ngẫu nhiên, sinh viên sẽ bị trùng câu nhiều. <a href="#" data-open="modal-ai">Để AI tạo thêm →</a></span></div>
+    {% endif %}
+  </div>
+
+  <!-- ===== Thống kê tỉ lệ sai ===== -->
+  <div class="tab-panel {{ 'on' if tab == 'stats' }}" id="p-stats">
+    <div class="grid g-main-side" style="grid-template-columns:minmax(0,1fr) 420px;align-items:start">
+      <section class="card">
+        <div class="card-head"><div><h2>Tỉ lệ sai theo câu hỏi</h2><p>{{ hard|length }} câu có tỉ lệ sai cao nhất{{ ' · đang lọc theo chương' if f.chuong }}</p></div>
+          <form method="get"><input type="hidden" name="tab" value="stats"><select name="chuong" class="select" onchange="this.form.submit()" aria-label="Chương"><option value="">Mọi chương</option>{% for ch, _ in structure() %}<option value="{{ ch.id }}" {{ 'selected' if f.chuong == ch.id|string }}>{{ ch.title }}</option>{% endfor %}</select></form></div>
+        <div class="card-body">
+          {% if hard %}
+          {% set W, H, L, B = 640, 300, 36, 30 %}{% set bw = (W - L - 10) / hard|length %}
+          <svg class="chart" viewBox="0 0 {{ W }} {{ H }}" role="img" aria-label="Biểu đồ tỉ lệ sai">
+            {% for v in [0, 25, 50, 75, 100] %}{% set y = H - B - (H - B - 12) * v / 100 %}<line x1="{{ L }}" x2="{{ W - 6 }}" y1="{{ y }}" y2="{{ y }}" class="grid-line"/><text x="{{ L - 8 }}" y="{{ y + 4 }}" text-anchor="end" class="axis">{{ v }}</text>{% endfor %}
+            {% for h in hard %}{% set bh = (H - B - 12) * h.rate / 100 %}{% set x = L + 6 + loop.index0 * bw %}
+              <rect class="bar" x="{{ x }}" y="{{ H - B - bh }}" width="{{ bw - 14 }}" height="{{ bh }}" rx="6" fill="{{ 'var(--danger-fill)' if h.rate >= 50 else 'var(--warn-fill)' if h.rate >= 30 else 'var(--brand)' }}"><title>{{ h.label }}: sai {{ h.rate }}% ({{ h.used }} lượt)</title></rect>
+              <text x="{{ x + (bw - 14) / 2 }}" y="{{ H - 10 }}" text-anchor="middle" class="axis">{{ h.label }}</text>{% endfor %}
+          </svg>
+          {% else %}<div class="empty">Chưa có lượt trả lời sai nào.</div>{% endif %}
+        </div>
+      </section>
+      <section class="card">
+        <div class="card-head"><h2>{{ icon('alert', 18) }} Câu hay sai nhất</h2></div>
+        {% if hard %}<ul class="list hard-list">{% for h in hard[:4] %}
+          <li><div class="grow"><div class="t">{{ h.label }} · {{ h.stem|truncate(70) }}</div>
+            <div class="s">{% if h.pick_err %}{{ h.pick_err|truncate(80) }}{% elif h.pick %}Phương án nhiễu “{{ h.pick|truncate(40) }}” được chọn nhiều nhất ({{ h.pick_pct }}%){% endif %}</div>
+            <div class="progress thin mt-8 {{ 'red' if h.rate >= 50 else 'amber' }}"><span style="width:{{ h.rate }}%"></span></div></div>
+            <b class="rate {{ 'hi' if h.rate >= 50 }}">{{ h.rate }}%</b></li>{% endfor %}</ul>
+        <div class="card-foot"><a class="btn ai sm" href="{{ url_for('t_analysis') }}">{{ icon('spark', 15) }} Xem phân tích lỗi của AI</a></div>
+        {% else %}<div class="card-body subtle">Khi sinh viên làm bài, các câu sai nhiều sẽ hiện ở đây.</div>{% endif %}
+      </section>
+    </div>
+  </div>
+</div>
+
+<!-- ===== AI tạo câu hỏi ===== -->
+<div class="modal-back" id="modal-ai" role="dialog" aria-modal="true" aria-labelledby="ai-t">
+  <form class="modal" id="gen">
+    <div class="modal-head"><h2 id="ai-t">{{ icon('spark', 18) }} AI tạo câu hỏi từ tài liệu</h2><button class="btn btn-ghost btn-icon sm" type="button" data-close aria-label="Đóng">✕</button></div>
+    <div class="modal-body stack" style="gap:14px">
+      <div class="field"><label for="g-place">Chương / bài học (AI đọc tài liệu trong kho tri thức thuộc phần này)</label>{{ placement_select('placement', id='g-place', empty='') }}</div>
+      <div class="form-grid" style="grid-template-columns:repeat(4,minmax(0,1fr))">{% for lv in LEVELS %}<div class="field"><label for="n_{{ loop.index0 }}">{{ lv }}</label><input id="n_{{ loop.index0 }}" name="n_{{ loop.index0 }}" type="number" min="0" max="50" value="{{ [10, 10, 10, 5][loop.index0] }}"></div>{% endfor %}</div>
+      <div class="field"><label for="topics">Chủ đề ưu tiên (tuỳ chọn)</label><input id="topics" name="topics" type="text" placeholder="VD: Điều 86, nguồn chứng cứ"></div>
+      <p class="subtle" id="g-est"></p>
+      <div class="progress" id="g-bar" hidden><span style="width:0%"></span></div>
+      <p class="subtle" id="g-st">{{ 'Câu hỏi AI tạo sẽ vào danh sách chờ duyệt. Tối đa 50 câu mỗi mức độ một lần.' if ai_ok else 'AI chưa được cấu hình trên máy chủ.' }}</p>
+    </div>
+    <div class="modal-foot"><button class="btn" type="button" data-close>Huỷ</button><button class="btn ai" id="g-run" {{ 'disabled' if not ai_ok }}>{{ icon('spark', 16) }} Tạo câu hỏi</button></div>
+  </form>
+</div>
+</div>
 {% endblock %}
 {% block scripts %}
 <script>
 document.addEventListener("DOMContentLoaded", () => {
+  // selection + bulk bar
+  const boxes = [...document.querySelectorAll("#bulk input[name=ids]")], bar = document.getElementById("bulkbar"), nSel = document.getElementById("nSel");
+  const upd = () => { const n = boxes.filter(b => b.checked).length; nSel.textContent = n; bar.classList.toggle("show", n > 0); };
+  boxes.forEach(b => b.addEventListener("change", upd));
+  document.getElementById("chkAll")?.addEventListener("change", e => { boxes.forEach(b => b.checked = e.target.checked); upd(); });
+  document.getElementById("approveAll")?.addEventListener("click", () => { boxes.forEach(b => b.checked = b.dataset.st === "pending"); });
+  // AI generation (streamed progress)
   const f = document.getElementById("gen"), st = document.getElementById("g-st"), b = document.getElementById("g-run");
-  const est = document.getElementById("g-est"), bar = document.getElementById("g-bar");
+  const est = document.getElementById("g-est"), pbar = document.getElementById("g-bar");
   const nums = [...f.querySelectorAll("input[type=number]")];
   const total = () => nums.reduce((s, i) => s + Math.max(0, Math.min(50, +i.value || 0)), 0);
   const updEst = () => {
     const n = total(), batches = Math.ceil(n / 10);
-    // rough guide for claude-opus-5-5: first read of the source + ~0.10–0.18 USD per batch of 10 (output and reasoning); later batches reuse the cached source
-    est.textContent = n ? `Tổng ${n} câu · AI tạo ${batches} đợt, mỗi đợt 10 câu · ước tính ${Math.max(1, Math.round(batches * 0.8))}–${batches * 2} phút, khoảng ${(0.15 + batches * 0.10).toFixed(2)}–${(0.2 + batches * 0.18).toFixed(2)} USD (ước lượng sơ bộ)` : "";
+    est.textContent = n ? `Tổng ${n} câu · AI tạo ${batches} đợt, mỗi đợt 10 câu · ước tính ${Math.max(1, Math.round(batches * 0.8))}–${batches * 2} phút, khoảng ${(0.08 + batches * 0.05).toFixed(2)}–${(0.1 + batches * 0.09).toFixed(2)} USD (ước lượng sơ bộ)` : "";
   };
   nums.forEach(i => i.addEventListener("input", updEst)); updEst();
   f.addEventListener("submit", async e => {
     e.preventDefault();
     if (!total()) { st.textContent = "Hãy nhập số câu cho ít nhất một mức độ."; return; }
-    b.disabled = true; bar.hidden = false; st.innerHTML = '<span class="spin"></span> AI đang đọc tài liệu…';
+    b.disabled = true; pbar.hidden = false; st.innerHTML = '<span class="spin"></span> AI đang đọc tài liệu…';
     let made = 0;
     try {
       const res = await fetch("{{ url_for('api_questions') }}", { method: "POST", body: new FormData(f), headers: { "X-CSRF": CSRF } });
@@ -93,17 +193,14 @@ document.addEventListener("DOMContentLoaded", () => {
           let m;
           if ((m = l.match(/^P:(\d+)\/(\d+):(\d+)\/(\d+)/))) {
             made = +m[1];
-            bar.firstElementChild.style.width = Math.round(100 * m[1] / m[2]) + "%";
+            pbar.firstElementChild.style.width = Math.round(100 * m[1] / m[2]) + "%";
             st.innerHTML = `<span class="spin"></span> Đợt ${m[3]}/${m[4]} · đã tạo ${m[1]}/${m[2]} câu…`;
           } else if ((m = l.match(/^R:(\d+)/))) { made = +m[1]; }
         }
       }
       st.textContent = `Đã tạo ${made} câu. Đang mở danh sách chờ duyệt…`;
       location.href = "{{ url_for('t_questions', tt='pending') }}";
-    } catch (err) {
-      st.textContent = err.message;
-      b.disabled = false;
-    }
+    } catch (err) { st.textContent = err.message; b.disabled = false; }
   });
 });
 </script>

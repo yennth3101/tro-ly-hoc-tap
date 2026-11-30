@@ -20,7 +20,7 @@
 {# Dropdown with checkboxes to pick several items. items: list of (value, label, note) #}
 {% macro multi_pick(name, items, placeholder, id, empty_text='Chưa có mục nào.', selected=()) %}
 <details class="msel" id="{{ id }}" data-placeholder="{{ placeholder }}">
-  <summary><span class="msel-text">{{ placeholder }}</span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+  <summary><span class="msel-text">{{ placeholder }}</span><span class="msel-count"></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
   <div class="msel-pop">
     {% if items|length > 6 %}<input type="search" class="msel-q" placeholder="Tìm…" aria-label="Tìm trong danh sách">{% endif %}
     <div class="msel-list">

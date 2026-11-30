@@ -1,31 +1,90 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block main %}
-{{ head('s', 'Học tập', 'Đọc và khai thác tài liệu', course.code ~ ' – ' ~ course.name ~ '. Chọn chương, bài học và đọc tài liệu giảng viên cung cấp; đánh dấu “Đã học xong” để theo dõi tiến độ.') }}
-<div class="panel">
-  <div class="row"><b>Tiến độ học tài liệu: {{ completion[0] }}/{{ completion[1] }}</b><span class="spacer"></span>
-    <form method="get" class="field" style="max-width:300px"><select name="chuong" aria-label="Chọn chương" onchange="this.form.submit()"><option value="">Tất cả chương</option>{% for ch, _ in structure() %}<option value="{{ ch.id }}" {{ 'selected' if sel_ch == ch.id }}>{{ ch.title }}</option>{% endfor %}</select></form></div>
-  {% if completion[1] %}<div class="progressbar"><div style="width:{{ (100 * completion[0] / completion[1])|round|int }}%"></div></div>{% endif %}
+{% set n_lec = lecs|length %}{% set n_lec_done = lecs|selectattr('id', 'in', lec_done)|list|length %}
+<div class="pgx">
+<div class="page-head">
+  <div><div class="eyebrow">{{ course.code }} · {{ course.name }}</div><h1>Tài liệu &amp; bài giảng</h1>
+    <p>Đọc tài liệu và bài giảng giảng viên cung cấp theo từng chương, bài học. Đọc xong, bấm <b>Hoàn thành</b> để theo dõi tiến độ.</p></div>
 </div>
-{% macro mat_row(m) %}
-  <div class="mat"><span class="tick" aria-label="{{ 'đã học xong' if m.id in done else 'chưa học' }}">{{ '✓' if m.id in done else '○' }}</span>
-    <a href="{{ url_for('s_read', mid=m.id) }}"><b>{{ m.title }}</b></a> <span class="chip">{{ m.kind|upper }}</span>
-    {% if m.file_name %}<a class="small" href="{{ url_for('material_file', mid=m.id) }}">tải tệp gốc</a>{% endif %}</div>
-{% endmacro %}
-{% if tree or loose %}<div class="tree">
-  {% for ch, lessons in tree %}
-  <div class="chap"><h3>{{ ch.title }}</h3>
-    {% for m in mats if m.chapter_id == ch.id and not m.lesson_id %}{{ mat_row(m) }}{% endfor %}
-    {% for l in lecs if l.chapter_id == ch.id and not l.lesson_id %}<div class="mat"><span class="chip t">Bài giảng</span> <a href="{{ url_for('s_lecture', lid=l.id) }}">{{ l.title }}</a></div>{% endfor %}
-    {% for les in lessons %}
-    <div class="les"><b>{{ les.title }}</b>
-      {% for m in mats if m.lesson_id == les.id %}{{ mat_row(m) }}{% else %}<span class="meta small">Chưa có tài liệu.</span>{% endfor %}
-      {% for l in lecs if l.lesson_id == les.id %}<div class="mat"><span class="chip t">Bài giảng</span> <a href="{{ url_for('s_lecture', lid=l.id) }}">{{ l.title }}</a></div>{% endfor %}
-      <div class="row small"><a href="{{ url_for('s_chat', pham_vi=ch.id ~ ':' ~ les.id) }}">Hỏi trợ lý AI về bài này</a></div>
+
+<div class="grid g-2">
+  <div class="card stat"><div class="stat-ico green">{{ icon('present') }}</div><div style="flex:1"><div class="stat-label">Bài giảng đã đọc xong</div>
+    <div class="stat-value">{{ n_lec_done }} <small class="of">/ {{ n_lec }}</small></div>
+    <div class="progress mt-8"><span style="width:{{ ((100 * n_lec_done / n_lec)|round|int) if n_lec else 0 }}%"></span></div></div></div>
+  <div class="card stat"><div class="stat-ico">{{ icon('folder') }}</div><div style="flex:1"><div class="stat-label">Tài liệu đã đọc xong</div>
+    <div class="stat-value">{{ completion[0] }} <small class="of">/ {{ completion[1] }}</small></div>
+    <div class="progress mt-8"><span style="width:{{ ((100 * completion[0] / completion[1])|round|int) if completion[1] else 0 }}%"></span></div></div></div>
+</div>
+
+<div data-tabs>
+  <div class="row" style="justify-content:space-between;align-items:flex-end;gap:12px">
+    <div class="tabs" role="tablist" style="margin-bottom:0;flex:1">
+      <button class="tab {{ 'on' if tab != 'tai-lieu' }}" type="button" data-tab="p-lec" data-key="bai-giang">{{ icon('present', 16) }} Bài giảng <span class="badge">{{ n_lec }}</span></button>
+      <button class="tab {{ 'on' if tab == 'tai-lieu' }}" type="button" data-tab="p-mat" data-key="tai-lieu">{{ icon('folder', 16) }} Tài liệu <span class="badge">{{ mats|length }}</span></button>
     </div>
-    {% endfor %}
+    <form method="get" id="chFilter"><input type="hidden" name="tab" value="{{ 'tai-lieu' if tab == 'tai-lieu' else 'bai-giang' }}">
+      <select name="chuong" class="select" aria-label="Chọn chương" onchange="this.form.submit()"><option value="">Tất cả chương</option>{% for ch, _ in structure() %}<option value="{{ ch.id }}" {{ 'selected' if sel_ch == ch.id }}>{{ ch.title }}</option>{% endfor %}</select></form>
   </div>
-  {% endfor %}
-  {% if loose and not sel_ch %}<div class="chap"><h3>Tài liệu khác</h3>{% for m in loose %}{{ mat_row(m) }}{% endfor %}</div>{% endif %}
+  <div style="height:18px"></div>
+
+  {% macro mat_row(m) %}{% set ok = m.id in done %}
+  <div class="lib-row {{ 'done' if ok }}" id="m{{ m.id }}">
+    <span class="st">{{ icon('check-circle' if ok else 'file', 20) }}</span>
+    <div class="body"><a href="{{ url_for('s_read', mid=m.id) }}"><b>{{ m.title }}</b></a>
+      <div class="subtle">{{ m.kind|upper }}{% if m.file_name %} · <a href="{{ url_for('material_file', mid=m.id) }}">tải tệp gốc</a>{% endif %}</div></div>
+    {% if ok %}<span class="badge green">{{ icon('check', 13) }} Đã đọc xong</span>{% else %}<span class="badge">Chưa đọc</span>{% endif %}
+    <a class="btn sm {{ '' if ok else 'pri' }}" href="{{ url_for('s_read', mid=m.id) }}">{{ 'Đọc lại' if ok else 'Đọc' }}</a>
+  </div>{% endmacro %}
+  {% macro lec_row(l) %}{% set ok = l.id in lec_done %}
+  <div class="lib-row {{ 'done' if ok }}" id="l{{ l.id }}">
+    <span class="st lec">{{ icon('check-circle' if ok else 'present', 20) }}</span>
+    <div class="body"><a href="{{ url_for('s_lecture', lid=l.id) }}"><b>{{ l.title }}</b></a>
+      <div class="subtle">Bài giảng{{ (' · ' ~ l.minutes ~ ' phút') if l.minutes }}</div></div>
+    {% if ok %}<span class="badge green">{{ icon('check', 13) }} Đã đọc xong</span>{% else %}<span class="badge">Chưa đọc</span>{% endif %}
+    <a class="btn sm {{ '' if ok else 'pri' }}" href="{{ url_for('s_lecture', lid=l.id) }}">{{ 'Xem lại' if ok else 'Xem bài giảng' }}</a>
+  </div>{% endmacro %}
+
+  <!-- Bài giảng -->
+  <div class="tab-panel {{ 'on' if tab != 'tai-lieu' }}" id="p-lec">
+    {% set ns2 = namespace(any=false) %}
+    {% for ch, lessons in tree %}{% set cl = lecs|selectattr('chapter_id', 'equalto', ch.id)|list %}{% if cl %}{% set ns2.any = true %}
+    <section class="card lib-chap">
+      <div class="card-head"><h2>{{ ch.title }}</h2><span class="subtle">{{ cl|selectattr('id', 'in', lec_done)|list|length }}/{{ cl|length }} đã đọc</span></div>
+      {% for l in cl if not l.lesson_id %}{{ lec_row(l) }}{% endfor %}
+      {% for les in lessons %}{% set ll = cl|selectattr('lesson_id', 'equalto', les.id)|list %}{% if ll %}
+        <div class="lib-les"><b>{{ les.title }}</b></div>{% for l in ll %}{{ lec_row(l) }}{% endfor %}
+      {% endif %}{% endfor %}
+    </section>{% endif %}{% endfor %}
+    {% if loose_lecs and not sel_ch %}{% set ns2.any = true %}<section class="card lib-chap"><div class="card-head"><h2>Bài giảng khác</h2></div>{% for l in loose_lecs %}{{ lec_row(l) }}{% endfor %}</section>{% endif %}
+    {% if not ns2.any %}<div class="card"><div class="empty">Giảng viên chưa công bố bài giảng nào{{ ' cho chương này' if sel_ch }}.</div></div>{% endif %}
+  </div>
+  <!-- Tài liệu -->
+  <div class="tab-panel {{ 'on' if tab == 'tai-lieu' }}" id="p-mat">
+    {% set ns = namespace(any=false) %}
+    {% for ch, lessons in tree %}{% set cm = mats|selectattr('chapter_id', 'equalto', ch.id)|list %}{% if cm %}{% set ns.any = true %}
+    <section class="card lib-chap">
+      <div class="card-head"><h2>{{ ch.title }}</h2><span class="subtle">{{ cm|selectattr('id', 'in', done)|list|length }}/{{ cm|length }} đã đọc</span></div>
+      {% for m in cm if not m.lesson_id %}{{ mat_row(m) }}{% endfor %}
+      {% for les in lessons %}{% set lm = cm|selectattr('lesson_id', 'equalto', les.id)|list %}{% if lm %}
+        <div class="lib-les"><b>{{ les.title }}</b><a class="small" href="{{ url_for('s_chat', pham_vi=ch.id ~ ':' ~ les.id) }}">{{ icon('bot', 14) }} Hỏi trợ lý AI về bài này</a></div>
+        {% for m in lm %}{{ mat_row(m) }}{% endfor %}
+      {% endif %}{% endfor %}
+    </section>{% endif %}{% endfor %}
+    {% if loose and not sel_ch %}{% set ns.any = true %}<section class="card lib-chap"><div class="card-head"><h2>Tài liệu khác</h2></div>{% for m in loose %}{{ mat_row(m) }}{% endfor %}</section>{% endif %}
+    {% if not ns.any %}<div class="card"><div class="empty">Giảng viên chưa đưa tài liệu nào lên{{ ' cho chương này' if sel_ch }}.</div></div>{% endif %}
+  </div>
+
 </div>
-{% else %}<div class="empty">Giảng viên chưa đưa tài liệu nào lên.</div>{% endif %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", () => {
+  const t = location.hash && document.querySelector(location.hash);
+  if (t) { t.classList.add("hl"); t.scrollIntoView({ block: "center" }); }
+  // the chapter filter keeps the tab that is open now
+  document.querySelectorAll(".tab[data-key]").forEach(b => b.addEventListener("click", () => { document.querySelector("#chFilter input[name=tab]").value = b.dataset.key; }));
+});
+</script>
 {% endblock %}

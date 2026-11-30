@@ -3,13 +3,13 @@
 {% from "_icons.html" import icon %}
 <section class="hero">
   <div>
-    <p class="hello">Xin chào, {{ me.full_name }}</p>
-    <h2>{{ course.name }}</h2>
-    <p class="meta">{{ course.code }}{{ ' · ' ~ course.description if course.description }} · {{ s.students }} sinh viên</p>
+    <p class="hello">{{ course.code }}{{ (' · ' ~ course.term ~ ' ' ~ course.school_year) if course.school_year }}</p>
+    <h2>{{ greeting }}, {% if me.gender in ('nam', 'nu') %}{{ 'thầy' if me.gender == 'nam' else 'cô' }} {{ me.full_name }}{% else %}{{ me.full_name }}{% endif %}</h2>
+    <p class="meta">Lớp {{ course.name }} có {{ s.students }} sinh viên.{% if s.pending or struggling %} Có {{ (1 if s.pending else 0) + (1 if s.unreviewed else 0) + struggling|length }} việc cần chú ý.{% endif %}</p>
   </div>
   <div class="hero-actions">
-    <a class="btn pri" href="{{ url_for('t_materials') }}">{{ icon('upload', 16) }} Tải tài liệu</a>
-    <a class="btn" href="{{ url_for('t_lecture_edit') }}">{{ icon('spark', 16) }} Soạn bài với AI</a>
+    <a class="btn" href="{{ url_for('s_library') }}">{{ icon('eye', 16) }} Xem như sinh viên</a>
+    <a class="btn pri" href="{{ url_for('t_materials') }}">{{ icon('upload', 16) }} Tải học liệu</a>
   </div>
 </section>
 
@@ -27,16 +27,16 @@
 {% endif %}
 
 <section class="tiles">
-  <a class="tile" href="{{ url_for('t_results') }}">{{ icon('users') }}<b>{{ s.students }}</b><span>sinh viên</span></a>
-  <a class="tile" href="{{ url_for('t_materials') }}">{{ icon('folder') }}<b>{{ s.materials }}</b><span>tài liệu · {{ s.kb }} trong kho AI</span></a>
-  <a class="tile" href="{{ url_for('t_questions') }}">{{ icon('list') }}<b>{{ s.approved }}</b><span>câu hỏi đã duyệt</span></a>
-  <a class="tile" href="{{ url_for('t_results') }}">{{ icon('check') }}<b>{{ s.attempts }}</b><span>lượt làm bài</span></a>
-  <a class="tile" href="{{ url_for('t_results') }}">{{ icon('chart') }}<b>{{ '%.1f'|format(s.avg) if s.avg is not none else '—' }}</b><span>điểm trung bình</span></a>
+  <a class="tile" href="{{ url_for('t_results') }}">{{ icon('users') }}<b>{{ s.students }}</b><span>Sinh viên</span></a>
+  <a class="tile" href="{{ url_for('t_materials') }}">{{ icon('folder') }}<b>{{ s.materials }}</b><span>Học liệu · {{ s.kb }} trong kho AI</span></a>
+  <a class="tile" href="{{ url_for('t_questions') }}">{{ icon('list') }}<b>{{ s.approved }}</b><span>Câu hỏi đã duyệt</span></a>
+  <a class="tile" href="{{ url_for('t_results') }}">{{ icon('check') }}<b>{{ s.attempts }}</b><span>Lượt làm bài</span></a>
+  <a class="tile" href="{{ url_for('t_results') }}">{{ icon('chart') }}<b>{{ '%.1f'|format(s.avg) if s.avg is not none else '—' }}</b><span>Điểm trung bình</span></a>
 </section>
 
 <section class="donuts">
-  {% for title, unit, items, ep in charts %}
-  <div class="card"><div class="card-h"><h3>{{ title }}</h3><a class="small" href="{{ url_for(ep) }}">Chi tiết</a></div>{{ donut(items, unit) }}</div>
+  {% for title, unit, items, ep, cols in charts %}
+  <div class="card"><div class="card-h"><h3>{{ title }}</h3><a class="small" href="{{ url_for(ep) }}">Chi tiết</a></div>{{ donut(items, unit, cols) }}</div>
   {% endfor %}
 </section>
 

@@ -11,12 +11,12 @@
 
 <div class="cols">
   <section class="card accent">
-    <div class="card-h"><h3>{{ icon('book') }} Học tiếp</h3><span class="meta">{{ done }}/{{ total }} tài liệu</span></div>
+    <div class="card-h"><h3>{{ icon('book') }} Nội dung bài học</h3><span class="meta">{{ done }}/{{ total }} tài liệu</span></div>
     {% if total %}<div class="progressbar"><div style="width:{{ (100 * done / total)|round|int }}%"></div></div>{% endif %}
     {% if nxt %}
       <p class="next-title">{{ nxt.title }}</p>
       <p class="meta small">{{ nxt.chapter or 'Tài liệu khác' }}{{ ' › ' ~ nxt.lesson if nxt.lesson }}</p>
-      <div><a class="btn pri" href="{{ url_for('s_read', mid=nxt.id) }}">Đọc tài liệu {{ icon('arrow', 16) }}</a></div>
+      <div><a class="btn pri" href="{{ url_for('s_library', tab='tai-lieu') }}#m{{ nxt.id }}">Đọc tài liệu {{ icon('arrow', 16) }}</a></div>
     {% elif total %}<p class="good"><b>Bạn đã học xong tất cả tài liệu.</b></p>
     {% else %}<p class="meta">Giảng viên chưa đưa tài liệu lên.</p>{% endif %}
   </section>

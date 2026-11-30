@@ -1,41 +1,100 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block main %}
-{{ head('t', 'Quản trị', 'Tài khoản giảng viên', 'Tạo và quản lý tài khoản giảng viên. Việc giao học phần cho giảng viên làm ở mục Phân công giảng dạy.') }}
-<div class="grid2 teachers-grid">
-  <form class="panel compact-form" method="post" autocomplete="off">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="create">
-    <h3>Tạo tài khoản giảng viên mới</h3>
-    <div class="field"><label for="full_name">Họ và tên</label><input id="full_name" name="full_name" type="text" value="{{ form.full_name }}" required></div>
-    <div class="field"><label for="username">Tên đăng nhập (chữ không dấu, viết liền)</label><input id="username" name="username" type="text" value="{{ form.username }}" autocapitalize="none" autocorrect="off" spellcheck="false" required></div>
-    <div class="field"><label for="password">Mật khẩu ban đầu (ít nhất 6 ký tự)</label><input id="password" name="password" type="text" autocomplete="new-password" minlength="6" required></div>
-    <button class="btn pri">Tạo tài khoản</button>
-    <p class="meta small">Gửi tên đăng nhập và mật khẩu cho giảng viên; giảng viên nên đổi mật khẩu trong mục Tài khoản. Sau đó vào <a href="{{ url_for('t_assign') }}">Phân công giảng dạy</a> để giao học phần.</p>
-  </form>
-  <div class="panel">
-    <h3>Danh sách giảng viên ({{ rows|length }})</h3>
-    <div class="list scroll-list">{% for t in rows %}{% set mine = links.get(t.id, []) %}
-      <div class="item"><div class="body">
-        <b>{{ t.full_name }}</b> {% if t.id == admin %}<span class="chip t">Quản trị · thấy mọi học phần</span>{% endif %}{% if t.id == me.id %} <span class="chip">Bạn</span>{% endif %}
-        <div class="meta small">Tên đăng nhập: {{ t.username }} · tạo {{ t.created_at|dt }}</div>
-        {% if t.id != admin %}
-        <div class="small">Học phần phụ trách:
-          {% for c in mine %}<span class="chip">{{ c.code }} – {{ c.name }}{{ ' (' ~ c.school_year ~ ' · ' ~ c.term ~ ')' if c.school_year }}</span> {% else %}<span class="meta">chưa được phân công</span>{% endfor %}
+{% macro ini(name) %}{% set p = name.split() %}{{ ((p[-2][:1] if p|length > 1 else '') ~ p[-1][:1])|upper }}{% endmacro %}
+{% set colors = ['#0E78BE', '#5B47E0', '#15803D', '#B45309', '#C62828', '#0B6CAD'] %}
+<div class="pgx">
+<div class="page-head"><div><div class="eyebrow">Quản trị</div><h1>Tài khoản giảng viên</h1>
+  <p>Tạo tài khoản cho giảng viên. Khi xoá tài khoản, học phần và dữ liệu sinh viên vẫn được giữ nguyên.</p></div></div>
+
+<div class="grid g-main-side" style="grid-template-columns:minmax(0,1fr) 380px;align-items:start">
+  <section class="card">
+    <div class="toolbar">
+      <label class="search">{{ icon('search', 16) }}<input id="lecQ" placeholder="Tìm theo tên hoặc tên đăng nhập" aria-label="Tìm giảng viên"></label>
+      <span class="subtle" style="margin-left:auto">{{ rows|length }} giảng viên</span>
+    </div>
+    <div class="lec-list" role="list">
+      {% for t in rows %}{% set mine = links.get(t.id, []) %}
+      <div class="lec" role="listitem" tabindex="0" data-open="edit-{{ t.id }}" data-q="{{ (t.full_name ~ ' ' ~ t.username)|lower }}">
+        <span class="avatar" style="background:{{ colors[t.id % 6] }}">{{ ini(t.full_name) }}</span>
+        <div class="grow">
+          <div class="row" style="gap:8px"><b>{{ t.full_name }}</b>{% if t.id == admin %}<span class="badge blue">Quản trị viên</span>{% endif %}{% if t.id == me.id %}<span class="badge">Bạn</span>{% endif %}</div>
+          <div class="subtle mono">@{{ t.username }}</div>
+          <div class="courses">{% if t.id == admin %}<span class="badge">Thấy mọi học phần</span>
+            {% elif mine %}{% for c in mine %}<span class="badge">{{ c.code }} · {{ c.name }}</span>{% endfor %}
+            {% else %}<span class="badge amber">Chưa phụ trách học phần nào</span>{% endif %}</div>
         </div>
-        {% endif %}
-        <details><summary class="small">Sửa thông tin{{ ' / đặt lại mật khẩu / xoá' if t.id != me.id }}</summary>
-          <form method="post" class="row" style="margin-top:8px"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="edit"><input type="hidden" name="id" value="{{ t.id }}">
-            <input type="text" name="full_name" value="{{ t.full_name }}" required aria-label="Họ tên" style="flex:1 1 160px;min-width:0">
-            <input type="text" name="username" value="{{ t.username }}" required aria-label="Tên đăng nhập" autocapitalize="none" style="flex:1 1 120px;min-width:0">
-            <button class="btn sm">Lưu</button></form>
-          {% if t.id != me.id %}
-          <form method="post" class="row" style="margin-top:6px"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="reset"><input type="hidden" name="id" value="{{ t.id }}">
-            <input type="text" name="new_password" minlength="6" required placeholder="Mật khẩu mới" aria-label="Mật khẩu mới cho {{ t.full_name }}" style="flex:1;min-width:0"><button class="btn sm">Đặt lại mật khẩu</button></form>
-          <form method="post" class="row" style="margin-top:6px" data-confirm="Bấm lần nữa để xoá"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ t.id }}">
-            <button class="btn sm danger">Xoá tài khoản</button><span class="meta small">Học phần và dữ liệu sinh viên vẫn giữ nguyên.</span></form>
-          {% endif %}
-        </details>
-      </div></div>
-    {% endfor %}</div>
+        <span style="color:var(--text-3);margin-top:4px">{{ icon('chevright', 16) }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <div class="stack">
+    <section class="card">
+      <div class="card-head"><h2>+ Tạo tài khoản</h2></div>
+      <form class="card-body stack" style="gap:14px" method="post" autocomplete="off">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="create">
+        <div class="field"><label for="fn">Họ và tên</label><input id="fn" name="full_name" value="{{ form.full_name }}" placeholder="vd: Nguyễn Thị Nga" required></div>
+        <div class="field"><label>Giới tính</label><div class="seg seg-radio" style="width:100%" role="radiogroup" aria-label="Giới tính"><label style="flex:1"><input type="radio" name="gender" value="nam" {{ 'checked' if form.gender == 'nam' }}><span>Nam (thầy)</span></label><label style="flex:1"><input type="radio" name="gender" value="nu" {{ 'checked' if form.gender == 'nu' }}><span>Nữ (cô)</span></label></div></div>
+        <div class="field"><label for="un">Tên đăng nhập</label><input id="un" name="username" class="mono" value="{{ form.username }}" autocapitalize="none" spellcheck="false" required></div>
+        <div class="field"><label for="pw">Mật khẩu ban đầu</label>
+          <div class="input-group"><input id="pw" name="password" class="mono" minlength="6" required autocomplete="new-password"><button type="button" class="btn" id="genPw">{{ icon('refresh', 16) }} Tạo</button></div>
+          <span class="help">Gửi mật khẩu này cho giảng viên; họ nên đổi ngay ở lần đăng nhập đầu tiên.</span></div>
+        <button class="btn pri">Tạo tài khoản</button>
+      </form>
+    </section>
+    <div class="callout">{{ icon('key', 18) }}<span style="font-size:13.5px">Mật khẩu được mã hoá (Werkzeug). Tài khoản bị khoá tạm sau 5 lần đăng nhập sai.</span></div>
   </div>
 </div>
+
+{% for t in rows %}{% set mine = links.get(t.id, []) %}
+<div class="modal-back side" id="edit-{{ t.id }}" role="dialog" aria-modal="true" aria-labelledby="et-{{ t.id }}">
+  <div class="modal drawer-panel">
+    <div class="modal-head"><h2 id="et-{{ t.id }}">Sửa tài khoản</h2><button class="btn btn-ghost btn-icon sm" type="button" data-close aria-label="Đóng">✕</button></div>
+    <div class="modal-body stack" style="gap:18px">
+      <div class="person"><span class="avatar lg" style="background:{{ colors[t.id % 6] }}">{{ ini(t.full_name) }}</span>
+        <div><b style="font-size:17px">{{ t.full_name }}</b><div class="subtle">Tạo ngày {{ t.created_at|dt }}{% if t.id == admin %} · Quản trị viên{% endif %}</div></div></div>
+      <form method="post" id="ef-{{ t.id }}" class="stack" style="gap:14px">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="edit"><input type="hidden" name="id" value="{{ t.id }}">
+        <div class="field"><label for="efn{{ t.id }}">Họ và tên</label><input id="efn{{ t.id }}" name="full_name" value="{{ t.full_name }}" required></div>
+        <div class="field"><label>Giới tính</label><div class="seg seg-radio" style="width:100%" role="radiogroup" aria-label="Giới tính"><label style="flex:1"><input type="radio" name="gender" value="nam" {{ 'checked' if t.gender == 'nam' }}><span>Nam (thầy)</span></label><label style="flex:1"><input type="radio" name="gender" value="nu" {{ 'checked' if t.gender == 'nu' }}><span>Nữ (cô)</span></label></div></div>
+        <div class="field"><label for="eun{{ t.id }}">Tên đăng nhập</label><input id="eun{{ t.id }}" name="username" class="mono" value="{{ t.username }}" autocapitalize="none" required></div>
+      </form>
+      {% if t.id != admin %}
+      <div><div class="label">Học phần đang phụ trách</div>
+        <div class="row mt-8" style="gap:6px">{% for c in mine %}<span class="badge blue">{{ c.code }} · {{ c.name }}</span>{% else %}<span class="badge amber">Chưa phụ trách học phần nào</span>{% endfor %}</div>
+        <a class="subtle" href="{{ url_for('t_assign') }}" style="display:inline-block;margin-top:8px">Thay đổi trong trang Phân công →</a></div>
+      {% endif %}
+      {% if t.id != me.id %}
+      <form method="post" class="box-soft">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="reset"><input type="hidden" name="id" value="{{ t.id }}">
+        <div class="row between" style="align-items:flex-start"><div><b>Đặt lại mật khẩu</b><div class="subtle">Tạo mật khẩu tạm mới cho giảng viên.</div></div></div>
+        <div class="input-group mt-12"><input name="new_password" class="mono pw-new" minlength="6" required placeholder="Mật khẩu mới (ít nhất 6 ký tự)" aria-label="Mật khẩu mới cho {{ t.full_name }}"><button type="button" class="btn gen-one" title="Tạo ngẫu nhiên">{{ icon('refresh', 16) }}</button><button class="btn">{{ icon('key', 16) }} Đặt lại</button></div>
+      </form>
+      <form method="post" class="box-danger" data-confirm="Bấm lần nữa để xoá">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ t.id }}">
+        <b class="danger-t">Xoá tài khoản</b>
+        <p class="muted mt-8" style="font-size:14px">Giảng viên sẽ không đăng nhập được nữa. Học phần, học liệu, câu hỏi và kết quả sinh viên vẫn giữ nguyên.</p>
+        <button class="btn danger sm mt-12">{{ icon('trash', 15) }} Xoá tài khoản</button>
+      </form>
+      {% endif %}
+    </div>
+    <div class="modal-foot"><button class="btn" type="button" data-close>Huỷ</button><button class="btn pri" form="ef-{{ t.id }}">Lưu thay đổi</button></div>
+  </div>
+</div>
+{% endfor %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const rnd = () => { const a = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"; return Array.from(crypto.getRandomValues(new Uint32Array(10)), x => a[x % a.length]).join(""); };
+document.getElementById("lecQ").addEventListener("input", e => {
+  const q = e.target.value.trim().toLowerCase();
+  document.querySelectorAll(".lec").forEach(l => l.hidden = q && !l.dataset.q.includes(q));
+});
+document.querySelectorAll(".lec").forEach(l => l.addEventListener("keydown", e => { if (e.key === "Enter") l.click(); }));
+document.getElementById("genPw").addEventListener("click", () => { document.getElementById("pw").value = rnd(); });
+document.querySelectorAll(".gen-one").forEach(b => b.addEventListener("click", () => { b.closest("form").querySelector(".pw-new").value = rnd(); }));
+</script>
 {% endblock %}
